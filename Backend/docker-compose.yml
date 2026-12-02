@@ -35,19 +35,6 @@ services:
       postgres-user:
         condition: service_healthy
 
-  pgweb-keycloak:
-    image: sosedoff/pgweb:latest
-    container_name: tsh-pgweb-keycloak
-    restart: always
-    ports:
-      - "8086:8081"
-    environment:
-      - DATABASE_URL=postgres://${KEYCLOAK_DB_USER:-keycloak}:${KEYCLOAK_DB_PASSWORD:-keycloak}@postgres-user:5432/keycloak?sslmode=disable
-    command: ["pgweb", "--bind=0.0.0.0", "--listen=8081"]
-    depends_on:
-      postgres-user:
-        condition: service_healthy
-
   # on utilise l'archive Bitnami, compatible S3, en developpement local.
   minio:
     image: bitnamilegacy/minio:latest

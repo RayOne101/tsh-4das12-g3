@@ -57,6 +57,10 @@ public class UtilisateurServiceImpl implements IUtilisateurService {
     public Optional<Utilisateur> trouverOuCreerParKeycloakId(String keycloakId, String email, String nom, RoleType role) {
         Optional<Utilisateur> existant = utilisateurRepository.findByKeycloakId(keycloakId);
         if (existant.isPresent()) {
+            Utilisateur utilisateur = existant.get();
+            if (utilisateur.getRole() != role) {
+                utilisateur.setRole(role);
+            }
             return existant;
         }
         if (email == null) {
@@ -65,6 +69,7 @@ public class UtilisateurServiceImpl implements IUtilisateurService {
         return utilisateurRepository.findByEmail(email)
                 .map(user -> {
                     user.setKeycloakId(keycloakId);
+                    user.setRole(role);
                     return utilisateurRepository.save(user);
                 })
                 .or(() -> {

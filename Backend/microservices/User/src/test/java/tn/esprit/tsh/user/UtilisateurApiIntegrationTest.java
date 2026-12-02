@@ -31,6 +31,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -87,6 +88,24 @@ class UtilisateurApiIntegrationTest {
                 .andExpect(jsonPath("$.role").value("ROLE_USER"))
                 .andExpect(jsonPath("$.verifie").value(true))
                 .andExpect(jsonPath("$.keycloakId").doesNotExist());
+    }
+
+    @Test
+    void newSpecialistKeepsTheirRoleInTheProfile() throws Exception {
+        mockMvc.perform(get("/api/utilisateurs/me")
+                        .with(token("kc-owner", "owner@tsh.tn", "ROLE_PROPRIETAIRE")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ROLE_PROPRIETAIRE"));
+    }
+
+    @Test
+    void publicRegistrationRejectsTheAdminRole() throws Exception {
+        mockMvc.perform(post("/api/utilisateurs/inscriptions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"nom":"Test TSH","email":"test@tsh.tn","password":"test123","role":"admin"}
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -56,9 +56,14 @@ tables manuellement.
 ### Rôles
 
 - `ROLE_ADMIN`
-- `ROLE_USER` (rôle par défaut à l'inscription)
+- `ROLE_USER` (rôle de base, compte étudiant par défaut)
+- `ROLE_PROPRIETAIRE` (publication de logements et possibilité de créer un profil transporteur)
+- `ROLE_TRANSPORTEUR` (création et gestion du profil transporteur)
 
-Les rôles sont lus depuis le claim `realm_access.roles` du JWT.
+Les rôles sont lus depuis le claim `realm_access.roles` du JWT. Un bailleur qui
+crée son profil transporteur conserve le même identifiant Keycloak et son rôle
+`ROLE_PROPRIETAIRE`. Le service Transport vérifie l'existence et l'activité du
+profil pour autoriser les offres, y compris pour les profils créés avant cette mise à jour.
 
 ### Clients
 
@@ -67,6 +72,32 @@ Les rôles sont lus depuis le claim `realm_access.roles` du JWT.
 | `tsh-web` | Public, PKCE | Application étudiante, redirect `http://localhost:5173/*` |
 | `tsh-admin-web` | Public, PKCE | Console d'administration, redirect `http://localhost:5173/admin/callback` |
 | `tsh-cli` | Public | Password grant pour les tests HTTP |
+| `tsh-registration` | Confidentiel, compte de service | Création des comptes et attribution de leur rôle par le service User |
+
+### Inscription depuis TSH
+
+Dans la console du realm `tsh`, ouvre **Clients → tsh-registration → Credentials**.
+Copie le secret du client dans la variable d'environnement
+`KEYCLOAK_REGISTRATION_CLIENT_SECRET` du service User avant son démarrage. Exemple
+pour lancer le service depuis PowerShell :
+
+```powershell
+$env:KEYCLOAK_REGISTRATION_CLIENT_SECRET = '<secret du client tsh-registration>'
+cd Backend/microservices/User
+mvn spring-boot:run
+```
+
+Le service utilise `KEYCLOAK_URL` et `KEYCLOAK_REALM` pour joindre Keycloak. Les
+valeurs par défaut correspondent au realm `tsh` local. Le secret reste côté
+serveur et l'inscription frontend utilise `/api/utilisateurs/inscriptions`.
+
+Le service Transport utilise la base `tsh_transport` créée à l'initialisation
+d'un nouveau volume PostgreSQL. Si le volume existe déjà et que la base manque,
+crée-la une fois depuis PowerShell :
+
+```powershell
+docker exec tsh-postgres-user psql -U postgres -c "CREATE DATABASE tsh_transport;"
+```
 
 ### Connexion depuis le frontend
 
@@ -76,6 +107,7 @@ secret dans le navigateur) et Keycloak renvoie le JWT. Aucune redirection vers l
 page de connexion Keycloak. Il est activé par `Frontend/.env` :
 
 ```dotenv
+VITE_USE_MOCKS=false
 VITE_KEYCLOAK_URL=http://localhost:8085
 VITE_KEYCLOAK_REALM=tsh
 VITE_KEYCLOAK_CLIENT_ID=tsh-web
@@ -107,8 +139,20 @@ Keycloak n'utilise plus H2 : les données sont stockées dans PostgreSQL et
 survivent à un `docker compose down` (sans `-v`).
 
 Le fichier `tsh-realm.json` n'est importé que si le realm `tsh` n'existe pas
-encore dans la base. Après une modification du JSON, il faut donc réinitialiser
-le realm ou la base Keycloak.
+encore dans la base. Pour appliquer les nouveaux droits à un realm existant en
+conservant les comptes et leurs identifiants, effectue la mise à jour dans la
+console Keycloak :
+
+1. Dans **Realm roles**, ajoute `ROLE_PROPRIETAIRE` et `ROLE_TRANSPORTEUR`.
+2. Crée le client OpenID Connect `tsh-registration`. Active **Client authentication**
+   et **Service accounts roles**. Désactive **Standard flow** et **Direct access grants**.
+3. Dans **Service account roles**, assigne le rôle `manage-users` du client
+   `realm-management`. Configure le secret du client dans le service User comme
+   indiqué dans la section Inscription.
+4. Pour un bailleur qui possède déjà un compte, ajoute `ROLE_PROPRIETAIRE` dans
+   **Users → Role mapping**. Le rôle est transmis lors de la prochaine connexion.
+
+[Documentation Keycloak sur l'import des realms](https://www.keycloak.org/server/importExport)
 
 Pour supprimer uniquement la base Keycloak, sans toucher à `tsh_users` :
 

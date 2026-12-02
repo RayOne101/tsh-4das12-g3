@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import type { Role } from './data'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import type { AccountRole, Role } from './data'
 import { avatar } from './data'
 import { setAccessToken } from './api'
 import {
@@ -8,6 +9,7 @@ import {
   isAdmin,
   loadTokens,
   refreshTokens,
+  rolesOf,
   signInWithPassword,
   storeTokens,
   type AuthTarget,
@@ -16,18 +18,24 @@ import {
 
 export interface Session {
   role: Role
+  roles: Role[]
   name: string
   email: string
   image: string
   expiresAt: number
 }
 
+type DemoIdentity = Pick<Session, 'name' | 'email'>
+type DemoAccount = Omit<Session, 'expiresAt'>
+
 interface AuthContextValue {
   session: Session | null
   isAuthenticated: boolean
   /** true si la connexion reelle Keycloak est configuree (VITE_KEYCLOAK_URL). */
   authEnabled: boolean
-  login: (role?: Role, customData?: Partial<Session>) => void
+  login: (role?: Role, identity?: DemoIdentity) => void
+  registerDemo: (role: AccountRole, identity: DemoIdentity) => void
+  addTransporterRole: () => void
   /** Verifie les identifiants aupres de Keycloak et ouvre la session. */
   signIn: (
     target: AuthTarget,
@@ -58,6 +66,11 @@ const profiles: Record<Exclude<Role, 'guest'>, { name: string; email: string; im
     email: 'amel.bensalah@tsh.tn',
     image: avatar(47),
   },
+  transporter: {
+    name: 'Karim Trabelsi',
+    email: 'karim.transport@tsh.tn',
+    image: avatar(25),
+  },
   admin: {
     name: 'Sami Moderateur',
     email: 'sami.moderateur@tsh.tn',
@@ -67,6 +80,27 @@ const profiles: Record<Exclude<Role, 'guest'>, { name: string; email: string; im
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+function demoAccountKey(email: string) {
+  return `tsh.demo.account.${email.trim().toLowerCase()}`
+}
+
+function readDemoAccount(email: string): DemoAccount | null {
+  try {
+    const saved = localStorage.getItem(demoAccountKey(email))
+    return saved ? JSON.parse(saved) as DemoAccount : null
+  } catch {
+    return null
+  }
+}
+
+function demoAccount(role: Exclude<Role, 'guest'>, identity?: DemoIdentity): DemoAccount {
+  return { role, roles: [role === 'user' ? 'student' : role], ...profiles[role], ...identity }
+}
+
+function demoSessionFor(account: DemoAccount): Session {
+  return { ...account, expiresAt: Date.now() + 15 * 60 * 1000 }
+}
+
 function readSession(): Session | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -74,14 +108,14 @@ function readSession(): Session | null {
     const parsed = JSON.parse(raw) as Session
     if (!parsed?.role || parsed.role === 'guest') return null
     if (parsed.expiresAt && parsed.expiresAt < Date.now()) return null
-    return parsed
+    return { ...parsed, roles: parsed.roles ?? [parsed.role === 'user' ? 'student' : parsed.role] }
   } catch {
     return null
   }
 }
 
 /** Traduit les jetons Keycloak en session affichee par l'interface. */
-function sessionFromTokens(tokens: Tokens): Session {
+function sessionFromTokens(tokens: Tokens, hasTransportProfile: boolean): Session {
   const claims = tokens.claims
   const name =
     claims.name ||
@@ -89,8 +123,17 @@ function sessionFromTokens(tokens: Tokens): Session {
     claims.preferred_username ||
     'Utilisateur TSH'
 
+  const tokenRoles = rolesOf(tokens)
+  const roles: Role[] = []
+  if (tokenRoles.includes('ROLE_ADMIN')) roles.push('admin')
+  if (tokenRoles.includes('ROLE_PROPRIETAIRE')) roles.push('owner')
+  if (tokenRoles.includes('ROLE_TRANSPORTEUR')) roles.push('transporter')
+  if (roles.length === 0 && tokenRoles.includes('ROLE_USER')) roles.push('student')
+  if (hasTransportProfile && !roles.includes('transporter')) roles.push('transporter')
+
   return {
-    role: isAdmin(tokens) ? 'admin' : 'student',
+    role: roles[0] ?? 'user',
+    roles,
     name,
     email: claims.email ?? claims.preferred_username ?? '',
     image: claims.picture ?? avatar(44),
@@ -99,10 +142,13 @@ function sessionFromTokens(tokens: Tokens): Session {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const navigate = useNavigate()
   const [demoSession, setDemoSession] = useState<Session | null>(() =>
     AUTH_ENABLED ? null : readSession(),
   )
   const [tokens, setTokens] = useState<Tokens | null>(() => (AUTH_ENABLED ? loadTokens() : null))
+  const refreshRequest = useRef<AbortController | null>(null)
+  const [transportProfileSubject, setTransportProfileSubject] = useState<string | null>(null)
 
   // Le jeton d'acces est lu par lib/api.ts a chaque appel.
   useEffect(() => {
@@ -118,27 +164,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Renouvelle le jeton une minute avant expiration (duree Keycloak : 15 min).
   useEffect(() => {
     if (!tokens) return
+    const request = new AbortController()
+    refreshRequest.current = request
     const delay = Math.max(tokens.expiresAt - Date.now() - 60_000, 0)
     const timer = window.setTimeout(async () => {
-      const refreshed = await refreshTokens(tokens)
+      const refreshed = await refreshTokens(tokens, request.signal)
+      if (request.signal.aborted) return
       setTokens(refreshed)
       if (!refreshed) storeTokens(null)
     }, delay)
-    return () => window.clearTimeout(timer)
+    return () => {
+      window.clearTimeout(timer)
+      request.abort()
+      if (refreshRequest.current === request) refreshRequest.current = null
+    }
   }, [tokens])
 
-  const login = useCallback((role: Role = 'student', customData?: Partial<Session>) => {
+  const login = useCallback((role: Role = 'student', identity?: DemoIdentity) => {
     if (AUTH_ENABLED) return
     const safeRole = role === 'guest' ? 'student' : role
-    const profile = profiles[safeRole]
-    setDemoSession({
-      role: safeRole,
-      ...profile,
-      ...(customData ?? {}),
-      // Mirrors the 15-minute Keycloak access token used by the real stack.
-      expiresAt: Date.now() + 15 * 60 * 1000,
-    })
+    const saved = safeRole !== 'admin' && identity ? readDemoAccount(identity.email) : null
+    setDemoSession(demoSessionFor(saved ?? demoAccount(safeRole, identity)))
   }, [])
+
+  const registerDemo = useCallback((role: AccountRole, identity: DemoIdentity) => {
+    if (AUTH_ENABLED) return
+    if (readDemoAccount(identity.email)) throw new Error('Cette adresse e-mail est déjà utilisée.')
+    const account = demoAccount(role, identity)
+    localStorage.setItem(demoAccountKey(account.email), JSON.stringify(account))
+    setDemoSession(demoSessionFor(account))
+  }, [])
+
+  const addTransporterRole = useCallback(() => {
+    if (tokens) {
+      setTransportProfileSubject(tokens.claims.sub)
+      return
+    }
+    if (!demoSession || demoSession.roles.includes('transporter')) return
+    const { expiresAt, ...account } = demoSession
+    const updated = { ...account, roles: [...account.roles, 'transporter' as const] }
+    localStorage.setItem(demoAccountKey(account.email), JSON.stringify(updated))
+    setDemoSession({ ...updated, expiresAt })
+  }, [tokens, demoSession])
 
   const signIn = useCallback(
     async (
@@ -160,15 +227,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const logout = useCallback(() => {
+    const loginPath = isAdmin(tokens) || demoSession?.role === 'admin' ? '/admin/connexion' : '/connexion'
     if (AUTH_ENABLED) {
+      refreshRequest.current?.abort()
       setTokens(null)
+      setTransportProfileSubject(null)
       storeTokens(null)
       setAccessToken(null)
-      endSession(tokens?.target ?? 'student', tokens?.idToken ?? null)
-      return
+      if (tokens) {
+        void endSession(tokens).catch((error: unknown) => {
+          console.warn('La déconnexion Keycloak a échoué.', error)
+        })
+      }
+    } else {
+      localStorage.removeItem(STORAGE_KEY)
+      setDemoSession(null)
     }
-    setDemoSession(null)
-  }, [tokens])
+    navigate(loginPath, { replace: true })
+  }, [demoSession?.role, navigate, tokens])
 
   const switchRole = useCallback(
     (role: Role) => {
@@ -177,12 +253,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setDemoSession(null)
         return
       }
-      const profile = profiles[role]
-      setDemoSession({
-        role,
-        ...profile,
-        expiresAt: Date.now() + 15 * 60 * 1000,
-      })
+      setDemoSession(demoSessionFor(demoAccount(role)))
     },
     [],
   )
@@ -194,8 +265,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const session = useMemo(
-    () => (tokens ? sessionFromTokens(tokens) : demoSession),
-    [tokens, demoSession],
+    () => (tokens ? sessionFromTokens(tokens, transportProfileSubject === tokens.claims.sub) : demoSession),
+    [tokens, demoSession, transportProfileSubject],
   )
 
   const value = useMemo<AuthContextValue>(
@@ -204,12 +275,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated: Boolean(session),
       authEnabled: AUTH_ENABLED,
       login,
+      registerDemo,
+      addTransporterRole,
       signIn,
       logout,
       switchRole,
       expire,
     }),
-    [session, login, signIn, logout, switchRole, expire],
+    [session, login, registerDemo, addTransporterRole, signIn, logout, switchRole, expire],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
@@ -219,11 +292,4 @@ export function useAuth() {
   const ctx = useContext(AuthContext)
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider')
   return ctx
-}
-
-export function hasRole(role: Role | undefined, required: 'ROLE_ADMIN' | 'ROLE_PROPRIETAIRE' | 'ROLE_USER') {
-  if (!role || role === 'guest') return false
-  if (role === 'admin') return true
-  // Unified Community Model: every registered member can propose housing, colocation, marketplace, and transport
-  return required !== 'ROLE_ADMIN'
 }

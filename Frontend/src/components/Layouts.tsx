@@ -20,7 +20,7 @@ export function PublicLayout() {
   useReveal([pathname])
 
   return (
-    <div className="flex min-h-dvh flex-col bg-cream">
+    <div className="public-layout flex min-h-dvh flex-col bg-cream">
       <SiteHeader />
       <main className="flex-1">
         <Outlet />

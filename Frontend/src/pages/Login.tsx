@@ -51,17 +51,18 @@ export function Login() {
 
     setLoading(true)
     setTimeout(() => {
-      let selectedRole: Role = 'user'
-      let name = 'Utilisateur TSH'
-      if (email.includes('owner') || email.includes('amel') || email.includes('proprio')) {
+      const address = email.trim().toLowerCase()
+      let selectedRole: Role = 'student'
+      let name = address.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      if (address.includes('owner') || address.includes('amel') || address.includes('proprio')) {
         selectedRole = 'owner'
         name = 'Amel Ben Salah'
-      } else {
-        name = email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      } else if (address === 'karim.transport@tsh.tn') {
+        selectedRole = 'transporter'
       }
 
-      login(selectedRole, { name, email })
-      toast(`Connexion réussie — Bienvenue ${name} !`, 'success')
+      login(selectedRole, { name, email: address })
+      toast('Connexion réussie', 'success')
       setLoading(false)
       navigate(returnTo)
     }, 450)

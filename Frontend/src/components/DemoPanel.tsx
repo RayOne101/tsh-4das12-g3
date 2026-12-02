@@ -8,7 +8,9 @@ import { cn } from '@/lib/utils'
 
 const roles: { value: Role; label: string }[] = [
   { value: 'guest', label: 'Visiteur' },
-  { value: 'user', label: 'Membre TSH' },
+  { value: 'student', label: 'Étudiant' },
+  { value: 'owner', label: 'Bailleur' },
+  { value: 'transporter', label: 'Transporteur' },
 ]
 
 export function DemoPanel() {
@@ -17,7 +19,7 @@ export function DemoPanel() {
   const { toast } = useToast()
   const navigate = useNavigate()
 
-  const current = session?.role ?? 'guest'
+  const current = session?.role === 'user' ? 'student' : session?.role ?? 'guest'
 
   return (
     <div className="fixed bottom-4 right-3 z-[70] hidden flex-col items-end gap-2 lg:bottom-6 lg:right-6 lg:flex">
@@ -79,7 +81,7 @@ export function DemoPanel() {
           <button
             type="button"
             onClick={() => {
-              switchRole('user')
+              switchRole('student')
               toast('Démo réinitialisée', 'success')
             }}
             className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-cream px-2 py-2.5 text-[12px] font-semibold text-ink transition hover:bg-cream-deep"
@@ -98,7 +100,7 @@ export function DemoPanel() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        title={`Démo · ${roles.find((r) => r.value === current)?.label}`}
+        title={`Démo · ${roles.find((r) => r.value === current)?.label ?? 'Administrateur'}`}
         aria-label="Ouvrir le panneau de démonstration"
         className={cn(
           'relative grid size-11 place-items-center rounded-full border shadow-lift backdrop-blur transition',

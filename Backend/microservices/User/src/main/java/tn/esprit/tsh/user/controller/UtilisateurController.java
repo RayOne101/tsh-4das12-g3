@@ -90,9 +90,13 @@ public class UtilisateurController {
 
     private static RoleType role(Jwt jwt) {
         Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
-        if (realmAccess != null && realmAccess.get("roles") instanceof List<?> roles
-                && roles.contains("ROLE_ADMIN")) {
-            return RoleType.ROLE_ADMIN;
+        if (realmAccess != null && realmAccess.get("roles") instanceof List<?> roles) {
+            for (RoleType role : List.of(RoleType.ROLE_ADMIN, RoleType.ROLE_PROPRIETAIRE,
+                    RoleType.ROLE_TRANSPORTEUR)) {
+                if (roles.contains(role.name())) {
+                    return role;
+                }
+            }
         }
         return RoleType.ROLE_USER;
     }

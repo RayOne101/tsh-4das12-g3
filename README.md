@@ -106,6 +106,7 @@ Toutes les briques du projet sont centralisées et accessibles via des ports dé
 | 🟢 | **API Gateway** | `8083` | [http://localhost:8083](http://localhost:8083) | Point d'entrée unique, routage dynamique, CORS | — |
 | 🟢 | **Swagger UI (Gateway)**| `8083` | [http://localhost:8083/swagger-ui.html](http://localhost:8083/swagger-ui.html) | Portail Swagger UI central avec sélecteur de microservices | — |
 | 🟢 | **Eureka Discovery** | `8761` | [http://localhost:8761](http://localhost:8761) | Tableau de bord de découverte des services | — |
+| 🟢 | **Config Server** | `8888` | [http://localhost:8888/actuator/health](http://localhost:8888/actuator/health) | Configuration centralisée (Eureka, Kafka, Zipkin, Actuator) | — |
 | 🟢 | **Keycloak IAM** | `8085` | [http://localhost:8085](http://localhost:8085) | Serveur OAuth2 / OIDC, gestion des utilisateurs & rôles | `admin` / `admin` |
 | 🟢 | **User Service** | `8762` | [http://localhost:8762](http://localhost:8762) | Profils, rôles, avatars, auto-provisionnement | — |
 | 🟢 | **Zipkin Tracing** | `9411` | [http://localhost:9411](http://localhost:9411) | Observabilité et graphique de latence des requêtes | — |
@@ -113,7 +114,6 @@ Toutes les briques du projet sont centralisées et accessibles via des ports dé
 | 🟢 | **MinIO S3 API** | `9000` | `http://localhost:9000` | Endpoint API compatible Amazon S3 | `minioadmin` / `minioadmin` |
 | 🟢 | **PostgreSQL (Docker)**| `5433` | `localhost:5433` | Base de données principale (`tsh_users`, `keycloak`) | `postgres` / `postgres` |
 | 🟢 | **PgWeb (DB Viewer)** | `8082` | [http://localhost:8082](http://localhost:8082) | Interface visuelle de consultation de `tsh_users` | Déjà connecté |
-| 🟢 | **PgWeb (Keycloak DB)**| `8086` | [http://localhost:8086](http://localhost:8086) | Interface de consultation de la base `keycloak` | Déjà connecté |
 | 🟢 | **Apache Kafka** | `9092` | `localhost:9092` | Broker d'événements asynchrones (mode KRaft) | — |
 | 🟢 | **Kafka UI** | `8088` | [http://localhost:8088](http://localhost:8088) | Tableau de bord web Kafka (visualisation des topics et messages) | — |
 | 🟢 | **Grafana** | `3000` | [http://localhost:3000](http://localhost:3000) | **Tableau de bord central** : état services, métriques JVM, latence HTTP, BDD | `admin` / `admin` |
@@ -135,6 +135,7 @@ tsh-4das12-g3/
 ├── 📂 Backend/
 │   ├── 📄 docker-compose.yml           # 🐳 Docker central : Postgres, Keycloak, MinIO, Kafka, Zipkin, PgWeb
 │   ├── 📂 infrastructure/
+│   │   ├── 📂 ConfigServer/            # ⚙️ Serveur de configuration centralisée (port 8888)
 │   │   ├── 📂 Eureka/                  # 🧭 Annuaire de découverte (Spring Cloud Netflix Eureka)
 │   │   ├── 📂 Gateway/                 # 🚪 API Gateway réactive (Filtres CORS, headers sécurité, Actuator, Tracing)
 │   │   └── 📂 keycloak/                # 🔐 Export du Realm "tsh" (utilisateurs, rôles, clients publics)
@@ -237,9 +238,12 @@ docker compose up -d
 
 ### Étape 2 : Lancer les services Spring Boot (dans IntelliJ IDEA, dans l'ordre)
 1. **`EurekaServerApplication`** (`Backend/infrastructure/Eureka` — port `8761`)
-2. **`GatewayApplication`** (`Backend/infrastructure/Gateway` — port `8083`)
-3. **`UserApplication`** (`Backend/microservices/User` — port `8762`)
-4. *(Optionnel selon votre module)* Vos autres microservices (`Housing`, `Colocation`, `Contract`, `Communication`, `Review`, `Marketplace`, `Transport`)
+2. **`ConfigServerApplication`** (`Backend/infrastructure/ConfigServer` — port `8888`)
+3. **`GatewayApplication`** (`Backend/infrastructure/Gateway` — port `8083`)
+4. **`UserApplication`** (`Backend/microservices/User` — port `8762`)
+5. *(Optionnel selon votre module)* Vos autres microservices (`Housing`, `Colocation`, `Contract`, `Communication`, `Review`, `Marketplace`, `Transport`)
+
+> **Contrat Kafka partagé (`ConfigServer`)** : `ConfigServer` fournit déjà `spring.kafka.bootstrap-servers=localhost:9092` et les sérialiseurs `String` à tous les services connectés. Le service `User` publie sur le topic `user-events` (`USER_CREATED`, `USER_UPDATED`) ; le service `Communication` (`8766`) peut écouter ces topics via `@KafkaListener(topics = "user-events", groupId = "communication-service-group")` pour déclencher les notifications.
 
 ### Étape 3 : Lancer le Frontend
 Vérifiez `Frontend/.env` (`VITE_KEYCLOAK_URL=http://localhost:8085`, `VITE_KEYCLOAK_REALM=tsh`, `VITE_KEYCLOAK_CLIENT_ID=tsh-web`, `VITE_KEYCLOAK_ADMIN_CLIENT_ID=tsh-admin-web`, `VITE_USE_MOCKS=false`), puis :

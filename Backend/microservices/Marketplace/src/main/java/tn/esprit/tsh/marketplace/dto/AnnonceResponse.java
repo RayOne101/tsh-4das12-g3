@@ -14,9 +14,11 @@ public record AnnonceResponse(
         String description,
         CategorieMeuble categorie,
         TypeOffre typeOffre,
+        String echangeContre,
         EtatMeuble etat,
         BigDecimal prix,
         String ville,
+        String photoUrl,
         StatutMeuble statut,
         LocalDateTime datePublication
 ) {

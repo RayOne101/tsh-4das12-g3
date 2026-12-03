@@ -32,6 +32,9 @@ public record AnnonceRequest(
 
         @NotBlank(message = "ville is required")
         @Size(max = 100)
-        String ville
+        String ville,
+
+        @Size(max = 250)
+        String echangeContre
 ) {
 }

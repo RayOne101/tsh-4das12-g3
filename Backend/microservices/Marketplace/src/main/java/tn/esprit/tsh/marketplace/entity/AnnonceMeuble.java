@@ -41,6 +41,9 @@ public class AnnonceMeuble {
     @Column(name = "type_offre", nullable = false)
     private TypeOffre typeOffre;
 
+    @Column(name = "echange_contre", length = 250)
+    private String echangeContre;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private EtatMeuble etat;
@@ -50,6 +53,9 @@ public class AnnonceMeuble {
 
     @Column(nullable = false, length = 100)
     private String ville;
+
+    @Column(name = "photo_url", length = 500)
+    private String photoUrl;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

@@ -243,6 +243,12 @@ docker compose up -d
 4. **`UserApplication`** (`Backend/microservices/User` — port `8762`)
 5. *(Optionnel selon votre module)* Vos autres microservices (`Housing`, `Colocation`, `Contract`, `Communication`, `Review`, `Marketplace`, `Transport`)
 
+> **Lancer `Contract` (`8765`) & `Marketplace` (`8768`) via Docker (optionnel)** : Si vous ne voulez pas ouvrir tous les projets dans IntelliJ, lancez d'abord l'infra (`docker compose up -d`) et `Eureka` en local, puis depuis `Backend/` :
+> ```powershell
+> docker compose -f docker-compose.services.yml up -d --build
+> ```
+> Cela crée automatiquement les bases `tsh_contrats` et `tsh_furniture` et démarre `Contract` et `Marketplace` sur leurs ports locaux exacts, sans modifier leur exécution locale dans IntelliJ.
+
 > **Contrat Kafka partagé (`ConfigServer`)** : `ConfigServer` fournit déjà `spring.kafka.bootstrap-servers=localhost:9092` et les sérialiseurs `String` à tous les services connectés. Le service `User` publie sur le topic `user-events` (`USER_CREATED`, `USER_UPDATED`) ; le service `Communication` (`8766`) peut écouter ces topics via `@KafkaListener(topics = "user-events", groupId = "communication-service-group")` pour déclencher les notifications.
 
 ### Étape 3 : Lancer le Frontend

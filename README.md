@@ -197,11 +197,11 @@ Le Gateway résout dynamiquement les microservices via Eureka (`lb://SERVICE`) e
 
 | Préfixe | Microservice cible |
 |---|---|
-| `/api/utilisateurs/**`, `/api/admin/**` | `lb://USER` |
+| `/api/utilisateurs/**` | `lb://USER` |
 | `/api/logements/**` | `lb://HOUSING` |
 | `/api/colocations/**` | `lb://COLOCATION` |
-| `/api/contrats/**` | `lb://CONTRACT` |
-| `/api/messages/**` | `lb://COMMUNICATION` |
+| `/api/contrats/**`, `/api/paiements/**` | `lb://CONTRACT` |
+| `/api/messages/**`, `/ws/**` | `lb://COMMUNICATION` |
 | `/api/avis/**` | `lb://REVIEW` |
 | `/api/meubles/**` | `lb://MARKETPLACE` |
 | `/api/transports/**` | `lb://TRANSPORT` |

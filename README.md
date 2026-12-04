@@ -228,26 +228,20 @@ Le Gateway résout dynamiquement les microservices via Eureka (`lb://SERVICE`) e
 - **Docker Desktop** démarré
 - **Node.js 18+** (pour le Frontend)
 
-### Étape 1 : Démarrer l'infrastructure Docker
+### Étape 1 : Démarrer l'infrastructure Docker & les services conteneurisés
 ```powershell
 cd Backend
-docker compose up -d
+docker compose up -d --build
 ```
-> Lance PostgreSQL (`tsh_users` + `keycloak`), Keycloak (import auto du realm `tsh`), MinIO, Kafka, Zipkin, PgWeb, Prometheus et Grafana.
-> Note : `tsh-realm.json` n'est importé que si le realm `tsh` n'existe pas encore dans PostgreSQL.
+> Lance PostgreSQL (avec création auto de `tsh_users`, `keycloak`, `tsh_contrats`, `tsh_furniture`), Keycloak, MinIO, Kafka, Zipkin, PgWeb, Prometheus, Grafana, ainsi que les microservices `Contract` (`8765`) et `Marketplace` (`8768`).
+> *(Si un membre souhaite uniquement l'infra sans `Contract`/`Marketplace` : `docker compose up -d --scale contract=0 --scale marketplace=0`.)*
 
 ### Étape 2 : Lancer les services Spring Boot (dans IntelliJ IDEA, dans l'ordre)
 1. **`EurekaServerApplication`** (`Backend/infrastructure/Eureka` — port `8761`)
 2. **`ConfigServerApplication`** (`Backend/infrastructure/ConfigServer` — port `8888`)
 3. **`GatewayApplication`** (`Backend/infrastructure/Gateway` — port `8083`)
 4. **`UserApplication`** (`Backend/microservices/User` — port `8762`)
-5. *(Optionnel selon votre module)* Vos autres microservices (`Housing`, `Colocation`, `Contract`, `Communication`, `Review`, `Marketplace`, `Transport`)
-
-> **Lancer `Contract` (`8765`) & `Marketplace` (`8768`) via Docker (optionnel)** : Si vous ne voulez pas ouvrir tous les projets dans IntelliJ, lancez d'abord l'infra (`docker compose up -d`) et `Eureka` en local, puis depuis `Backend/` :
-> ```powershell
-> docker compose -f docker-compose.services.yml up -d --build
-> ```
-> Cela crée automatiquement les bases `tsh_contrats` et `tsh_furniture` et démarre `Contract` et `Marketplace` sur leurs ports locaux exacts, sans modifier leur exécution locale dans IntelliJ.
+5. *(Optionnel si vous développez dessus en local)* Vos autres microservices (`Housing`, `Colocation`, `Communication`, `Review`, `Transport`)
 
 > **Contrat Kafka partagé (`ConfigServer`)** : `ConfigServer` fournit déjà `spring.kafka.bootstrap-servers=localhost:9092` et les sérialiseurs `String` à tous les services connectés. Le service `User` publie sur le topic `user-events` (`USER_CREATED`, `USER_UPDATED`) ; le service `Communication` (`8766`) peut écouter ces topics via `@KafkaListener(topics = "user-events", groupId = "communication-service-group")` pour déclencher les notifications.
 

@@ -14,7 +14,7 @@ import {
   Truck,
 } from 'lucide-react'
 import { PageHeader } from '@/components/AppBits'
-import { ApiError, USE_MOCKS } from '@/lib/api'
+import { ApiError } from '@/lib/api'
 import { useAuth, type Session } from '@/lib/auth'
 import { conversations as seed, type Conversation } from '@/lib/data'
 import { useToast } from '@/lib/toast'
@@ -77,7 +77,9 @@ export function Messages() {
 
 function MessagesInbox({ session }: { session: Session }) {
   const [params, setParams] = useSearchParams()
-  const [housingConversations, setHousingConversations] = useState<Conversation[]>(USE_MOCKS ? seed : [])
+  const [housingConversations, setHousingConversations] = useState<Conversation[]>(seed)
+  const [activeHousingId, setActiveHousingId] = useState(seed[0]?.id)
+  const [housingThreadOpen, setHousingThreadOpen] = useState(false)
   const [transportConversations, setTransportConversations] = useState<TransportChatSummary[]>([])
   const [listLoading, setListLoading] = useState(true)
   const [listError, setListError] = useState<string | null>(null)
@@ -92,8 +94,8 @@ function MessagesInbox({ session }: { session: Session }) {
   const contactError = hasContact && (!contactKind || !contactId)
     ? 'Ce lien de conversation est incomplet.'
     : contactFailure?.key === contactKey ? contactFailure.message : null
-  const mobileThread = hasContact || Boolean(requestedId)
-  const activeId = hasContact ? null : requestedId ?? housingConversations[0]?.id
+  const mobileThread = hasContact || Boolean(requestedId) || housingThreadOpen
+  const activeId = hasContact ? null : requestedId ?? activeHousingId
   const activeTransport = transportConversations.find(({ id }) => id === activeId)
   const activeHousing = housingConversations.find(({ id }) => id === activeId)
 
@@ -107,9 +109,9 @@ function MessagesInbox({ session }: { session: Session }) {
         return [...conversations, ...current.filter(({ id }) => !receivedIds.has(id))]
       })
       setListError(null)
-    } catch (error) {
+    } catch {
       if (signal.aborted) return
-      setListError(errorMessage(error, 'Impossible de charger les conversations.'))
+      setListError('Impossible de charger les conversations de déménagement.')
     } finally {
       if (!signal.aborted) setListLoading(false)
     }
@@ -139,7 +141,15 @@ function MessagesInbox({ session }: { session: Session }) {
   }, [contactId, contactKey, contactKind, session, setParams])
 
   function selectConversation(id: string) {
-    setParams({ conversation: id })
+    if (!housingConversations.some((conversation) => conversation.id === id)) {
+      setHousingThreadOpen(false)
+      setParams({ conversation: id })
+      return
+    }
+
+    setActiveHousingId(id)
+    setHousingThreadOpen(true)
+    if (hasContact || requestedId) setParams({}, { replace: true })
     setHousingConversations((current) =>
       current.map((conversation) => conversation.id === id ? { ...conversation, unread: 0 } : conversation),
     )
@@ -154,7 +164,7 @@ function MessagesInbox({ session }: { session: Session }) {
             lastAt: 'maintenant',
             messages: [
               ...conversation.messages,
-              { id: crypto.randomUUID(), from: 'me', text, at: 'maintenant' },
+              { id: String(Date.now()), from: 'me', text, at: 'maintenant' },
             ],
           }
         : conversation),
@@ -168,14 +178,6 @@ function MessagesInbox({ session }: { session: Session }) {
   }
 
   const inbox: InboxEntry[] = [
-    ...transportConversations.map((conversation) => ({
-      id: conversation.id,
-      name: conversation.name,
-      topic: transportTopic,
-      unread: 0,
-      lastAt: formatMessageDate(conversation.lastAt),
-      preview: conversation.lastMessage ?? 'Aucun message',
-    })),
     ...housingConversations.map((conversation) => ({
       id: conversation.id,
       name: conversation.name,
@@ -185,9 +187,17 @@ function MessagesInbox({ session }: { session: Session }) {
       lastAt: conversation.lastAt,
       preview: conversation.messages.at(-1)?.text ?? 'Aucun message',
     })),
+    ...transportConversations.map((conversation) => ({
+      id: conversation.id,
+      name: conversation.name,
+      topic: transportTopic,
+      unread: 0,
+      lastAt: formatMessageDate(conversation.lastAt),
+      preview: conversation.lastMessage ?? 'Aucun message',
+    })),
   ]
   const filtered = inbox.filter(({ name, topic }) =>
-    `${name} ${topic}`.toLocaleLowerCase('fr').includes(query.trim().toLocaleLowerCase('fr')),
+    `${name} ${topic}`.toLowerCase().includes(query.toLowerCase()),
   )
   const noThreadMessage = hasContact
     ? contactError ?? 'Ouverture de la conversation…'
@@ -195,7 +205,10 @@ function MessagesInbox({ session }: { session: Session }) {
       ? 'Chargement des conversations…'
       : listError ?? (requestedId ? 'Cette conversation est introuvable.' : 'Sélectionne une conversation.')
 
-  const showInbox = () => setParams({}, { replace: true })
+  function showInbox() {
+    setHousingThreadOpen(false)
+    if (hasContact || requestedId) setParams({}, { replace: true })
+  }
 
   return (
     <>
@@ -232,8 +245,7 @@ function MessagesInbox({ session }: { session: Session }) {
           </div>
 
           <div className="flex-1 overflow-y-auto">
-            {listError && <p role="status" className="px-4 pt-4 text-[11.5px] text-rust">{listError}</p>}
-            {filtered.length === 0 && !listError && (
+            {filtered.length === 0 && (
               <p role="status" className="p-6 text-center text-[11.5px] text-ink-soft">
                 {listLoading ? 'Chargement des conversations…' : 'Aucune conversation trouvée.'}
               </p>
@@ -269,6 +281,7 @@ function MessagesInbox({ session }: { session: Session }) {
                 </div>
               </button>
             ))}
+            {listError && <p role="status" className="px-4 pt-4 text-[11.5px] text-rust">{listError}</p>}
           </div>
           {activeHousing && (
             <div className="border-t border-ink/[0.07] p-3">
@@ -293,7 +306,7 @@ function MessagesInbox({ session }: { session: Session }) {
             />
           ) : activeHousing ? (
             <ChatThread
-              key={activeHousing.id}
+              conversationId={activeHousing.id}
               name={activeHousing.name}
               topic={activeHousing.listing}
               avatar={activeHousing.avatar}
@@ -351,6 +364,7 @@ function TransportThread({
 
   return (
     <ChatThread
+      conversationId={id}
       transport
       name={conversation.name}
       topic={transportTopic}
@@ -396,6 +410,7 @@ function ConversationAvatar({ image }: { image?: string }) {
 }
 
 function ChatThread({
+  conversationId,
   name,
   topic,
   avatar,
@@ -406,6 +421,7 @@ function ChatThread({
   onBack,
   onSend,
 }: {
+  conversationId: string
   name: string
   topic: string
   avatar?: string
@@ -424,8 +440,8 @@ function ChatThread({
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [messages.length])
+    endRef.current?.scrollIntoView({ block: transport ? 'nearest' : 'end' })
+  }, [conversationId, messages.length, transport])
 
   async function send() {
     const text = draft.trim()

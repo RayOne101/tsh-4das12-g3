@@ -167,11 +167,9 @@ tsh-4das12-g3/
 
 ### 1. 🔐 Sécurité & Gestion des Identités (Keycloak 26)
 - **Direct Grant (ROPC)** : La connexion s'effectue directement dans les formulaires de l'application sans redirection externe vers un écran tiers.
-- **Rôles applicatifs** : `ROLE_USER` (étudiant), `ROLE_PROPRIETAIRE` (bailleur), `ROLE_TRANSPORTEUR` (transporteur) et `ROLE_ADMIN` (modérateur). Un bailleur peut créer un profil Transport tout en conservant son rôle et son identifiant Keycloak.
+- **Rôles applicatifs** : `ROLE_USER` (étudiant / propriétaire) et `ROLE_ADMIN` (modérateur).
 - **Auto-provisioning JIT** : Lors du premier appel après authentification, la table PostgreSQL `utilisateurs` crée automatiquement la ligne du profil étudiant.
 - **Mots de passe** : Keycloak stocke les mots de passe de manière isolée avec hachage bcrypt fort dans sa propre base de données.
-
-Pour activer l'inscription avec un rôle Transport, configurez `KEYCLOAK_REGISTRATION_CLIENT_SECRET` dans l'environnement du service User avec le secret du client `tsh-registration`. Dans un realm `tsh` déjà initialisé, ajoutez les rôles `ROLE_PROPRIETAIRE` et `ROLE_TRANSPORTEUR` et créez ce client confidentiel avec un compte de service disposant de `realm-management/manage-users`. Le fichier `Backend/infrastructure/keycloak/tsh-realm.json` contient ces éléments pour les nouvelles installations.
 
 ### 2. 📡 Événements Asynchrones (Apache Kafka en mode KRaft)
 - Architecture orientée événements (*Event-Driven*) sans serveur Zookeeper externe.
@@ -233,10 +231,8 @@ Le Gateway résout dynamiquement les microservices via Eureka (`lb://SERVICE`) e
 cd Backend
 docker compose up -d --build
 ```
-> Lance PostgreSQL (avec création auto de `tsh_users`, `keycloak`, `tsh_transport`, `tsh_contrats`, `tsh_furniture`), Keycloak, MinIO, Kafka, Zipkin, PgWeb, Prometheus, Grafana, ainsi que les microservices `Contract` (`8765`) et `Marketplace` (`8768`).
+> Lance PostgreSQL (avec création auto de `tsh_users`, `keycloak`, `tsh_contrats`, `tsh_furniture`), Keycloak, MinIO, Kafka, Zipkin, PgWeb, Prometheus, Grafana, ainsi que les microservices `Contract` (`8765`) et `Marketplace` (`8768`).
 > *(Si un membre souhaite uniquement l'infra sans `Contract`/`Marketplace` : `docker compose up -d --scale contract=0 --scale marketplace=0`.)*
-
-Si le volume PostgreSQL existe déjà, `services-db-init` crée `tsh_transport` lorsqu'elle est absente.
 
 ### Étape 2 : Lancer les services Spring Boot (dans IntelliJ IDEA, dans l'ordre)
 1. **`EurekaServerApplication`** (`Backend/infrastructure/Eureka` — port `8761`)

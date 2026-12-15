@@ -109,6 +109,18 @@ class UtilisateurApiIntegrationTest {
     }
 
     @Test
+    void multipartRegistrationRejectsTheAdminRole() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", new byte[]{1, 2, 3});
+        mockMvc.perform(multipart("/api/utilisateurs/register").file(file)
+                        .param("nom", "Test TSH")
+                        .param("email", "test@tsh.tn")
+                        .param("password", "Valid123!")
+                        .param("role", "admin"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Type de compte invalide"));
+    }
+
+    @Test
     void uploadAvatarStoresUrlOnProfile() throws Exception {
         when(mediaStorageService.uploadAvatar(anyString(), any()))
                 .thenReturn("http://localhost:9000/tsh-avatars/avatars/kc-user/photo.png");

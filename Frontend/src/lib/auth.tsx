@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useNavigate } from 'react-router-dom'
 import type { AccountRole, Role } from './data'
 import { avatar } from './data'
-import { setAccessToken } from './api'
+import { USE_MOCKS, getProfile, setAccessToken } from './api'
 import {
   AUTH_ENABLED,
   endSession,
@@ -25,7 +25,7 @@ export interface Session {
   expiresAt: number
 }
 
-type DemoIdentity = Pick<Session, 'name' | 'email'>
+type DemoIdentity = Pick<Session, 'name' | 'email'> & Partial<Pick<Session, 'image'>>
 type DemoAccount = Omit<Session, 'expiresAt'>
 
 interface AuthContextValue {
@@ -46,6 +46,8 @@ interface AuthContextValue {
   logout: () => void
   switchRole: (role: Role) => void
   expire: () => void
+  /** Met a jour l'image de profil dans la session et le stockage local. */
+  updateSessionImage: (imageUrl: string) => void
 }
 
 const STORAGE_KEY = 'tsh.demo.session'
@@ -94,7 +96,8 @@ function readDemoAccount(email: string): DemoAccount | null {
 }
 
 function demoAccount(role: Exclude<Role, 'guest'>, identity?: DemoIdentity): DemoAccount {
-  return { role, roles: [role === 'user' ? 'student' : role], ...profiles[role], ...identity }
+  const profile = profiles[role]
+  return { role, roles: [role === 'user' ? 'student' : role], ...profile, ...identity, image: identity?.image ?? profile.image }
 }
 
 function demoSessionFor(account: DemoAccount): Session {
@@ -143,6 +146,18 @@ function sessionFromTokens(tokens: Tokens, hasTransportProfile: boolean): Sessio
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate()
+  const [avatarOverride, setAvatarOverride] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('tsh.user.avatar')
+    } catch {
+      return null
+    }
+  })
+  const [profileOverride, setProfileOverride] = useState<{
+    name?: string
+    email?: string
+    image?: string
+  } | null>(null)
   const [demoSession, setDemoSession] = useState<Session | null>(() =>
     AUTH_ENABLED ? null : readSession(),
   )
@@ -153,6 +168,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Le jeton d'acces est lu par lib/api.ts a chaque appel.
   useEffect(() => {
     setAccessToken(tokens?.accessToken ?? null)
+  }, [tokens])
+
+  // Synchronise le vrai profil (nom, email, photoUrl MinIO) depuis le microservice User apres connexion.
+  useEffect(() => {
+    if (!AUTH_ENABLED || USE_MOCKS || !tokens?.accessToken) {
+      setProfileOverride(null)
+      return
+    }
+    let cancelled = false
+    setAccessToken(tokens.accessToken)
+    getProfile()
+      .then((profile) => {
+        if (cancelled) return
+        setProfileOverride({
+          name: profile.nom,
+          email: profile.email,
+          image: profile.photoUrl ?? undefined,
+        })
+        if (profile.photoUrl) {
+          try {
+            localStorage.setItem('tsh.user.avatar', profile.photoUrl)
+          } catch {
+            // ignore
+          }
+          setAvatarOverride(profile.photoUrl)
+        }
+      })
+      .catch(() => {
+        // Si le microservice User est momentannement indisponible, on garde les claims du JWT.
+      })
+    return () => {
+      cancelled = true
+    }
   }, [tokens])
 
   useEffect(() => {
@@ -214,20 +262,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string,
       options?: { requireAdmin?: boolean },
     ) => {
+      try {
+        localStorage.removeItem('tsh.user.avatar')
+      } catch {
+        // ignore
+      }
+      setAvatarOverride(null)
+      setProfileOverride(null)
+
       const next = await signInWithPassword(target, username, password)
       if (options?.requireAdmin && !isAdmin(next)) {
         storeTokens(null)
         setTokens(null)
         throw new Error('ROLE_ADMIN requis')
       }
+      setAccessToken(next.accessToken)
       setTokens(next)
       return next
     },
     [],
   )
 
+  const updateSessionImage = useCallback((imageUrl: string) => {
+    try {
+      localStorage.setItem('tsh.user.avatar', imageUrl)
+    } catch {
+      // stockage local indisponible
+    }
+    setAvatarOverride(imageUrl)
+    setDemoSession((current) => (current ? { ...current, image: imageUrl } : current))
+  }, [])
+
   const logout = useCallback(() => {
     const loginPath = isAdmin(tokens) || demoSession?.role === 'admin' ? '/admin/connexion' : '/connexion'
+    try {
+      localStorage.removeItem('tsh.user.avatar')
+    } catch {
+      // stockage local indisponible
+    }
+    setAvatarOverride(null)
+    setProfileOverride(null)
     if (AUTH_ENABLED) {
       refreshRequest.current?.abort()
       setTokens(null)
@@ -264,10 +338,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     )
   }, [])
 
-  const session = useMemo(
-    () => (tokens ? sessionFromTokens(tokens, transportProfileSubject === tokens.claims.sub) : demoSession),
-    [tokens, demoSession, transportProfileSubject],
-  )
+  const session = useMemo(() => {
+    const base = tokens ? sessionFromTokens(tokens, transportProfileSubject === tokens.claims.sub) : demoSession
+    if (!base) return null
+    return {
+      ...base,
+      ...(profileOverride?.name ? { name: profileOverride.name } : {}),
+      ...(profileOverride?.email ? { email: profileOverride.email } : {}),
+      image: avatarOverride || profileOverride?.image || base.image,
+    }
+  }, [tokens, demoSession, transportProfileSubject, avatarOverride, profileOverride])
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -281,8 +361,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       switchRole,
       expire,
+      updateSessionImage,
     }),
-    [session, login, registerDemo, addTransporterRole, signIn, logout, switchRole, expire],
+    [session, login, registerDemo, addTransporterRole, signIn, logout, switchRole, expire, updateSessionImage],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

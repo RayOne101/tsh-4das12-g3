@@ -35,19 +35,6 @@ services:
       postgres-user:
         condition: service_healthy
 
-  pgweb-keycloak:
-    image: sosedoff/pgweb:latest
-    container_name: tsh-pgweb-keycloak
-    restart: always
-    ports:
-      - "8086:8081"
-    environment:
-      - DATABASE_URL=postgres://${KEYCLOAK_DB_USER:-keycloak}:${KEYCLOAK_DB_PASSWORD:-keycloak}@postgres-user:5432/keycloak?sslmode=disable
-    command: ["pgweb", "--bind=0.0.0.0", "--listen=8081"]
-    depends_on:
-      postgres-user:
-        condition: service_healthy
-
   # on utilise l'archive Bitnami, compatible S3, en developpement local.
   minio:
     image: bitnamilegacy/minio:latest
@@ -123,10 +110,10 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENERS: PLAINTEXT://:9092,PLAINTEXT_INTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
@@ -134,8 +121,20 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 3
 
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: tsh-kafka-ui
+    restart: always
+    ports:
+      - "8088:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: tsh-kafka
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    depends_on:
+      - kafka
+
   # -------------------------------------------------------------
-  # ZIPKIN (Traçabilité distribuée des requêtes HTTP)
+  # ZIPKIN (Tracabilite distribuee des requetes HTTP)
   # -------------------------------------------------------------
   zipkin:
     image: openzipkin/zipkin:latest
@@ -144,6 +143,152 @@ services:
     ports:
       - "9411:9411"
 
+  # -------------------------------------------------------------
+  # PROMETHEUS (Collecte des metriques de tous les microservices)
+  # -------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: tsh-prometheus
+    restart: always
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # -------------------------------------------------------------
+  # GRAFANA (Tableau de bord central : metriques + traces + etat)
+  # -------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:latest
+    container_name: tsh-grafana
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: light
+      GF_FEATURE_TOGGLES_ENABLE: traceqlEditor
+    volumes:
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - zipkin
+
+  # -------------------------------------------------------------
+  # INITIALISATION DES BASES DE DONNEES DES MICROSERVICES
+  # -------------------------------------------------------------
+  services-db-init:
+    image: postgres:16-alpine
+    container_name: tsh-services-db-init
+    depends_on:
+      postgres-user:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    entrypoint: >
+      /bin/sh -c "
+      for db in tsh_contrats tsh_furniture tsh_transport; do
+        psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -tc \"SELECT 1 FROM pg_database WHERE datname = '$$db'\" | grep -q 1 ||
+        psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -c \"CREATE DATABASE $$db;\";
+      done;
+      "
+    restart: "no"
+
+  # -------------------------------------------------------------
+  # MICROSERVICE CONTRACT (Port 8765)
+  # -------------------------------------------------------------
+  contract:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Contract
+    container_name: tsh-contract-service
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_started
+      kafka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8765:8765"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      CONTRACT_PORT: 8765
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_contrats
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      EUREKA_URL: ${EUREKA_URL:-http://host.docker.internal:8761/eureka/}
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_INSTANCE_HOSTNAME: localhost
+      KEYCLOAK_ISSUER_URI: http://localhost:8085/realms/tsh
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      MINIO_URL: http://minio:9000
+      MINIO_PUBLIC_URL: http://localhost:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+  # -------------------------------------------------------------
+  # MICROSERVICE MARKETPLACE (Port 8768)
+  # -------------------------------------------------------------
+  marketplace:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Marketplace
+    container_name: tsh-marketplace-service
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_started
+      kafka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8768:8768"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      MARKETPLACE_PORT: 8768
+      MARKETPLACE_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_furniture
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      EUREKA_URL: ${EUREKA_URL:-http://host.docker.internal:8761/eureka/}
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_INSTANCE_HOSTNAME: localhost
+      KEYCLOAK_ISSUER_URI: http://localhost:8085/realms/tsh
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      MINIO_URL: http://minio:9000
+      MINIO_PUBLIC_URL: http://localhost:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
 volumes:
   postgres_user_data:
   minio_data:
+  prometheus_data:
+  grafana_data:

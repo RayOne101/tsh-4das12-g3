@@ -10,6 +10,7 @@ public record AnnonceResponse(
         UUID id,
         UUID vendeurId,
         String vendeurNom,
+        Boolean vendeurVerifie,
         String titre,
         String description,
         CategorieMeuble categorie,

@@ -3,6 +3,10 @@ package tn.esprit.tsh.marketplace.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -11,18 +15,20 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import tn.esprit.tsh.marketplace.client.UserClient;
 import tn.esprit.tsh.marketplace.dto.AnnonceRequest;
 import tn.esprit.tsh.marketplace.dto.AnnonceResponse;
+import tn.esprit.tsh.marketplace.dto.StatutRequest;
+import tn.esprit.tsh.marketplace.dto.UserProfileDto;
 import tn.esprit.tsh.marketplace.entity.CategorieMeuble;
 import tn.esprit.tsh.marketplace.entity.EtatMeuble;
 import tn.esprit.tsh.marketplace.entity.TypeOffre;
 import tn.esprit.tsh.marketplace.service.IAnnonceMeubleService;
 import tn.esprit.tsh.marketplace.service.MediaStorageService;
+import tn.esprit.tsh.marketplace.service.UserEventConsumer;
 
 import java.math.BigDecimal;
-
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -32,18 +38,24 @@ public class AnnonceMeubleController {
 
     private final IAnnonceMeubleService service;
     private final MediaStorageService mediaStorageService;
+    private final UserClient userClient;
+    private final UserEventConsumer userEventConsumer;
 
     public AnnonceMeubleController(IAnnonceMeubleService service,
-                                   MediaStorageService mediaStorageService) {
+                                   MediaStorageService mediaStorageService,
+                                   UserClient userClient,
+                                   UserEventConsumer userEventConsumer) {
         this.service = service;
         this.mediaStorageService = mediaStorageService;
+        this.userClient = userClient;
+        this.userEventConsumer = userEventConsumer;
     }
 
     @PostMapping
     @Operation(summary = "Publier une annonce de meuble")
     public ResponseEntity<AnnonceResponse> creer(@AuthenticationPrincipal Jwt jwt,
                                                  @Valid @RequestBody AnnonceRequest dto) {
-        AnnonceResponse cree = service.creer(userId(jwt), nomVendeur(jwt), dto);
+        AnnonceResponse cree = service.creer(JwtUtils.userId(jwt), JwtUtils.nomUtilisateur(jwt), dto);
         return ResponseEntity.status(HttpStatus.CREATED).body(cree);
     }
 
@@ -76,20 +88,54 @@ public class AnnonceMeubleController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Objet d'echange trop long (250 caracteres max)");
         }
         AnnonceRequest dto = new AnnonceRequest(titre, description, categorie, typeOffre, etat, prix, ville, echangeContre);
-        AnnonceResponse cree = service.creerAvecPhoto(userId(jwt), nomVendeur(jwt), dto, fichier);
+        AnnonceResponse cree = service.creerAvecPhoto(JwtUtils.userId(jwt), JwtUtils.nomUtilisateur(jwt), dto, fichier);
         return ResponseEntity.status(HttpStatus.CREATED).body(cree);
     }
 
     @GetMapping
-    @Operation(summary = "Lister les annonces actives")
-    public ResponseEntity<List<AnnonceResponse>> lister() {
-        return ResponseEntity.ok(service.lister());
+    @Operation(summary = "Lister les annonces actives (avec filtres optionnels)")
+    public ResponseEntity<List<AnnonceResponse>> lister(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) CategorieMeuble categorie,
+            @RequestParam(required = false) TypeOffre typeOffre,
+            @RequestParam(required = false) EtatMeuble etat,
+            @RequestParam(required = false) String ville,
+            @RequestParam(required = false) BigDecimal prixMax) {
+        boolean sansFiltre = (q == null || q.isBlank())
+                && categorie == null && typeOffre == null && etat == null
+                && (ville == null || ville.isBlank()) && prixMax == null;
+        if (sansFiltre) {
+            return ResponseEntity.ok(service.lister());
+        }
+        return ResponseEntity.ok(service.listerFiltrees(q, categorie, typeOffre, etat, ville, prixMax));
+    }
+
+    @GetMapping("/recherche")
+    @Operation(summary = "Rechercher les annonces actives avec filtres et pagination")
+    public ResponseEntity<Page<AnnonceResponse>> rechercher(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) CategorieMeuble categorie,
+            @RequestParam(required = false) TypeOffre typeOffre,
+            @RequestParam(required = false) EtatMeuble etat,
+            @RequestParam(required = false) String ville,
+            @RequestParam(required = false) BigDecimal prixMax,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "12") int size,
+            @RequestParam(defaultValue = "recent") String tri) {
+        Sort sort = switch (tri) {
+            case "prixAsc" -> Sort.by(Sort.Direction.ASC, "prix");
+            case "prixDesc" -> Sort.by(Sort.Direction.DESC, "prix");
+            default -> Sort.by(Sort.Direction.DESC, "datePublication");
+        };
+        int safeSize = Math.min(Math.max(size, 1), 50);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize, sort);
+        return ResponseEntity.ok(service.rechercher(q, categorie, typeOffre, etat, ville, prixMax, pageable));
     }
 
     @GetMapping("/me")
     @Operation(summary = "Lister mes annonces")
     public ResponseEntity<List<AnnonceResponse>> mesAnnonces(@AuthenticationPrincipal Jwt jwt) {
-        return ResponseEntity.ok(service.listerMesAnnonces(userId(jwt)));
+        return ResponseEntity.ok(service.listerMesAnnonces(JwtUtils.userId(jwt)));
     }
 
     @GetMapping("/{id}")
@@ -103,7 +149,15 @@ public class AnnonceMeubleController {
     public ResponseEntity<AnnonceResponse> modifier(@AuthenticationPrincipal Jwt jwt,
                                                     @PathVariable UUID id,
                                                     @Valid @RequestBody AnnonceRequest dto) {
-        return ResponseEntity.ok(service.modifier(id, userId(jwt), dto));
+        return ResponseEntity.ok(service.modifier(id, JwtUtils.userId(jwt), dto));
+    }
+
+    @PatchMapping("/{id}/statut")
+    @Operation(summary = "Changer le statut d'une annonce (ACTIVE, RESERVEE, VENDUE)")
+    public ResponseEntity<AnnonceResponse> changerStatut(@AuthenticationPrincipal Jwt jwt,
+                                                         @PathVariable UUID id,
+                                                         @Valid @RequestBody StatutRequest dto) {
+        return ResponseEntity.ok(service.changerStatut(id, JwtUtils.userId(jwt), dto.statut()));
     }
 
     @PostMapping(value = "/{id}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -111,7 +165,7 @@ public class AnnonceMeubleController {
     public ResponseEntity<AnnonceResponse> televerserPhoto(@AuthenticationPrincipal Jwt jwt,
                                                            @PathVariable UUID id,
                                                            @RequestParam("file") MultipartFile fichier) {
-        UUID uid = userId(jwt);
+        UUID uid = JwtUtils.userId(jwt);
         service.verifierProprietaire(id, uid);
         String photoUrl = mediaStorageService.uploadPhoto(id, fichier);
         return ResponseEntity.ok(service.mettreAJourPhoto(id, uid, photoUrl));
@@ -120,22 +174,24 @@ public class AnnonceMeubleController {
     @DeleteMapping("/{id}")
     @Operation(summary = "Retirer une annonce (vendeur ou admin)")
     public ResponseEntity<Void> retirer(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        service.retirer(id, userId(jwt), estAdmin(jwt));
+        service.retirer(id, JwtUtils.userId(jwt), JwtUtils.estAdmin(jwt));
         return ResponseEntity.noContent().build();
     }
 
-    /** Le vendeur est toujours deduit du jeton, jamais du corps de la requete. */
-    private static UUID userId(Jwt jwt) {
-        return UUID.fromString(jwt.getSubject());
+    @GetMapping("/vendeur/me")
+    @Operation(summary = "Profil vendeur recupere en synchrone depuis le microservice User (OpenFeign)")
+    public ResponseEntity<UserProfileDto> profilVendeurSync() {
+        try {
+            return ResponseEntity.ok(userClient.getMonProfil());
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Microservice User indisponible : " + e.getMessage(), e);
+        }
     }
 
-    private static String nomVendeur(Jwt jwt) {
-        String name = jwt.getClaimAsString("name");
-        return name != null && !name.isBlank() ? name : jwt.getClaimAsString("preferred_username");
-    }
-
-    private static boolean estAdmin(Jwt jwt) {
-        Map<String, Object> realm = jwt.getClaimAsMap("realm_access");
-        return realm != null && realm.get("roles") instanceof List<?> roles && roles.contains("ROLE_ADMIN");
+    @GetMapping("/events/user")
+    @Operation(summary = "Derniers evenements Kafka recus depuis le microservice User (topic user-events)")
+    public ResponseEntity<List<String>> evenementsUserRecus() {
+        return ResponseEntity.ok(userEventConsumer.getDerniersEvenements());
     }
 }

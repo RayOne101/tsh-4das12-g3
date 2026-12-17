@@ -23,11 +23,15 @@ import { MarketplaceFormModal } from '@/components/MarketplaceFormModal'
 import { MyMarketplaceListings } from '@/components/MyMarketplaceListings'
 import {
   USE_MOCKS,
+  createDemandeMeuble,
   deleteAnnonceMeuble,
   getAnnonceMeuble,
   listAnnoncesMeubles,
+  listDemandesEnvoyees,
+  listDemandesRecues,
   listMesAnnoncesMeubles,
   type AnnonceMeuble,
+  type DemandeMeuble,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useFavorites } from '@/lib/favorites'
@@ -52,6 +56,7 @@ const mockItems: MarketplaceItem[] = furniture.map((item) => ({
   city: item.city,
   image: item.image,
   seller: item.seller,
+  sellerVerified: true,
   posted: item.posted,
 }))
 
@@ -74,10 +79,15 @@ export function Marketplace() {
   const realMode = !USE_MOCKS
   const [realAnnonces, setRealAnnonces] = useState<AnnonceMeuble[]>([])
   const [myAnnonces, setMyAnnonces] = useState<AnnonceMeuble[]>([])
+  const [demandesRecues, setDemandesRecues] = useState<DemandeMeuble[]>([])
+  const [demandesEnvoyees, setDemandesEnvoyees] = useState<DemandeMeuble[]>([])
   const [loadingCatalog, setLoadingCatalog] = useState(false)
   const [loadingMine, setLoadingMine] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<AnnonceMeuble | null>(null)
+  const [demandeMessage, setDemandeMessage] = useState('')
+  const [demandePrix, setDemandePrix] = useState('')
+  const [sendingDemande, setSendingDemande] = useState(false)
 
   const currentUserSub = loadTokens()?.claims.sub ?? null
   const isAdminUser = session?.role === 'admin'
@@ -87,12 +97,16 @@ export function Marketplace() {
     setLoadingCatalog(true)
     setLoadingMine(true)
     try {
-      const [all, mine] = await Promise.all([
+      const [all, mine, recues, envoyees] = await Promise.all([
         listAnnoncesMeubles(),
         listMesAnnoncesMeubles(),
+        listDemandesRecues(),
+        listDemandesEnvoyees(),
       ])
       setRealAnnonces(all)
       setMyAnnonces(mine)
+      setDemandesRecues(recues)
+      setDemandesEnvoyees(envoyees)
     } catch (err) {
       toast(
         err instanceof Error ? err.message : 'Impossible de charger les annonces Marketplace',
@@ -146,6 +160,8 @@ export function Marketplace() {
     (query ? 1 : 0)
 
   const openDetail = async (item: MarketplaceItem) => {
+    setDemandeMessage('')
+    setDemandePrix(item.offerType === 'Vente' ? String(item.price) : '')
     setSelected(item)
     if (realMode && isAuthenticated) {
       try {
@@ -173,6 +189,37 @@ export function Marketplace() {
         err instanceof Error ? err.message : "Impossible de supprimer l'annonce",
         'error',
       )
+    }
+  }
+
+  const handleSendDemande = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selected) return
+    if (!demandeMessage.trim()) {
+      toast('Écrivez un message pour le vendeur.', 'error')
+      return
+    }
+    const prixVal = demandePrix.trim() ? Number(demandePrix.replace(',', '.')) : null
+    if (prixVal !== null && (Number.isNaN(prixVal) || prixVal < 0)) {
+      toast('Le prix proposé doit être positif ou nul.', 'error')
+      return
+    }
+    setSendingDemande(true)
+    try {
+      await createDemandeMeuble(selected.id, {
+        prixPropose: prixVal,
+        message: demandeMessage.trim(),
+      })
+      toast('Demande envoyée au vendeur !', 'success')
+      setSelected(null)
+      loadRealData()
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Impossible d'envoyer la demande",
+        'error',
+      )
+    } finally {
+      setSendingDemande(false)
     }
   }
 
@@ -424,6 +471,8 @@ export function Marketplace() {
                 realMode ? (
                   <MyMarketplaceListings
                     items={myAnnonces}
+                    demandesRecues={demandesRecues}
+                    demandesEnvoyees={demandesEnvoyees}
                     loading={loadingMine}
                     onCreate={() => {
                       setEditing(null)
@@ -434,7 +483,7 @@ export function Marketplace() {
                       setFormOpen(true)
                     }}
                     onInspect={(annonce) => openDetail(fromAnnonceMeuble(annonce))}
-                    onDeleted={() => loadRealData()}
+                    onChanged={() => loadRealData()}
                   />
                 ) : (
                   <MyListingsInline category="meubles" />
@@ -551,7 +600,7 @@ export function Marketplace() {
                         )}
                         <div className="mt-3 flex items-center justify-between border-t border-ink/[0.07] pt-3">
                           <span className="inline-flex items-center gap-1 text-[10.5px] text-ink-soft">
-                            <BadgeCheck className="size-3 text-sage" />
+                            {item.sellerVerified && <BadgeCheck className="size-3 text-sage" />}
                             {item.seller}
                           </span>
                           <button
@@ -613,7 +662,13 @@ export function Marketplace() {
                   <div>
                     <p className="text-[12.5px] font-semibold">{selected.seller}</p>
                     <p className="inline-flex items-center gap-1 text-[10.5px] text-sage">
-                      <BadgeCheck className="size-3" /> Profil vérifié
+                      {selected.sellerVerified ? (
+                        <>
+                          <BadgeCheck className="size-3" /> Profil vérifié (User)
+                        </>
+                      ) : (
+                        <span className="text-ink-soft">Compte étudiant TSH</span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -651,6 +706,48 @@ export function Marketplace() {
                     </button>
                   )}
                 </div>
+              ) : realMode && selected.raw ? (
+                <form onSubmit={handleSendDemande} className="mt-5 space-y-2.5 rounded-2xl border border-ink/[0.08] bg-white p-3.5">
+                  <p className="text-[12px] font-semibold text-ink">
+                    Faire une offre / demander ce meuble
+                  </p>
+                  {selected.offerType === 'Vente' && (
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={demandePrix}
+                      onChange={(e) => setDemandePrix(e.target.value)}
+                      placeholder="Prix proposé (DT, optionnel)"
+                      className="field"
+                    />
+                  )}
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    required
+                    value={demandeMessage}
+                    onChange={(e) => setDemandeMessage(e.target.value)}
+                    placeholder={
+                      selected.offerType === 'Échange'
+                        ? 'Proposez votre objet en échange et vos disponibilités...'
+                        : 'Votre message au vendeur (disponibilité, lieu de remise)...'
+                    }
+                    className="field resize-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sendingDemande}
+                    className="btn-primary w-full"
+                  >
+                    {sendingDemande ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <MessageCircle className="size-4" />
+                    )}
+                    Envoyer la demande
+                  </button>
+                </form>
               ) : (
                 <button
                   type="button"

@@ -27,6 +27,10 @@ public class AnnonceMeuble {
     @Column(name = "vendeur_nom", nullable = false)
     private String vendeurNom;
 
+    @Column(name = "vendeur_verifie")
+    @Builder.Default
+    private Boolean vendeurVerifie = false;
+
     @Column(nullable = false, length = 150)
     private String titre;
 

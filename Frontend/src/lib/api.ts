@@ -157,6 +157,7 @@ export interface AnnonceMeuble {
   id: string
   vendeurId: string
   vendeurNom: string
+  vendeurVerifie?: boolean
   titre: string
   description: string | null
   categorie: CategorieMeuble
@@ -238,5 +239,72 @@ export function uploadAnnonceMeublePhoto(id: string, file: File) {
   return apiFetch<AnnonceMeuble>(`/meubles/annonces/${id}/photo`, {
     method: 'POST',
     body,
+  })
+}
+
+export function updateAnnonceMeubleStatut(
+  id: string,
+  statut: Exclude<StatutMeuble, 'RETIREE'>,
+) {
+  return apiFetch<AnnonceMeuble>(`/meubles/annonces/${id}/statut`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ statut }),
+  })
+}
+
+export type StatutDemande = 'EN_ATTENTE' | 'ACCEPTEE' | 'REFUSEE' | 'ANNULEE'
+
+export interface DemandeMeuble {
+  id: string
+  annonceId: string
+  annonceTitre: string
+  annoncePhotoUrl: string | null
+  vendeurId: string
+  vendeurNom: string
+  demandeurId: string
+  demandeurNom: string
+  prixPropose: number | null
+  message: string
+  statut: StatutDemande
+  dateCreation: string
+}
+
+export interface DemandeMeublePayload {
+  prixPropose: number | null
+  message: string
+}
+
+export function createDemandeMeuble(annonceId: string, body: DemandeMeublePayload) {
+  return apiFetch<DemandeMeuble>(`/meubles/annonces/${annonceId}/demandes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function listDemandesEnvoyees() {
+  return apiFetch<DemandeMeuble[]>('/meubles/demandes/envoyees')
+}
+
+export function listDemandesRecues() {
+  return apiFetch<DemandeMeuble[]>('/meubles/demandes/recues')
+}
+
+export function accepterDemandeMeuble(demandeId: string) {
+  return apiFetch<DemandeMeuble>(`/meubles/demandes/${demandeId}/accepter`, {
+    method: 'PATCH',
+  })
+}
+
+export function refuserDemandeMeuble(demandeId: string) {
+  return apiFetch<DemandeMeuble>(`/meubles/demandes/${demandeId}/refuser`, {
+    method: 'PATCH',
+  })
+}
+
+export function annulerDemandeMeuble(demandeId: string) {
+  return apiFetch<DemandeMeuble>(`/meubles/demandes/${demandeId}/annuler`, {
+    method: 'PATCH',
   })
 }

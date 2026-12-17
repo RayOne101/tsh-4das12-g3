@@ -198,7 +198,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
     entrypoint: >
       /bin/sh -c "
-      for db in tsh_contrats tsh_furniture; do
+      for db in tsh_contrats tsh_furniture tsh_transport; do
         psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -tc \"SELECT 1 FROM pg_database WHERE datname = '$$db'\" | grep -q 1 ||
         psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -c \"CREATE DATABASE $$db;\";
       done;

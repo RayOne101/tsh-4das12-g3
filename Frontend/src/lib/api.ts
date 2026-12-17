@@ -1,14 +1,10 @@
 /**
- * Couche d'acces API minimale.
- *
- * Les pages continuent de lire les donnees de demonstration (`lib/data.ts`).
- * Des que l'authentification Keycloak sera branchee, definir
- * `VITE_USE_MOCKS=false` et appeler `setAccessToken(token)` : seul le profil
- * (et l'envoi de photo) passe alors par le backend.
+ * Client API partagé pour les fonctionnalités connectées à la Gateway.
  */
+import type { AccountRole } from './data'
 import { loadTokens, storeTokens } from './oidc'
 
-const API_URL = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/$/, '')
+const API_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 
 export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== 'false'
 
@@ -31,19 +27,25 @@ export interface Profile {
   nom: string
   email: string
   telephone: string | null
-  role: 'ROLE_USER' | 'ROLE_ADMIN'
+  role: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_PROPRIETAIRE' | 'ROLE_TRANSPORTEUR'
   verifie: boolean
   photoUrl: string | null
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export class ApiError extends Error {
+  constructor(message: string, readonly fields: Record<string, string> = {}, readonly status?: number) {
+    super(message)
+  }
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
   const headers = new Headers(init.headers)
-  const token = currentAccessToken()
+  const token = authenticated ? currentAccessToken() : null
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
   const response = await fetch(`${API_URL}${path}`, { ...init, headers })
   if (!response.ok) {
-    if (response.status === 401) {
+    if (response.status === 401 && token && token === currentAccessToken()) {
       // Jeton expiré ou non valide : réinitialise la session et redirige vers la page d'expiration
       storeTokens(null)
       setAccessToken(null)
@@ -54,16 +56,59 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
     // Le backend renvoie des ProblemDetail (title/detail) : on les remonte tels quels.
     let message = `API ${response.status}`
+    let fields: Record<string, string> = {}
     try {
-      const problem = (await response.json()) as { title?: string; detail?: string }
+      const problem = (await response.json()) as { title?: string; detail?: string; errors?: Record<string, string> }
       message = problem.detail ?? problem.title ?? message
+      fields = problem.errors ?? {}
     } catch {
       // reponse sans corps JSON
     }
-    throw new Error(message)
+    throw new ApiError(message, fields, response.status)
   }
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+export interface TransportProfileInput {
+  name: string
+  phone: string
+  city: string
+  zones: string
+  vehicle: string
+  capacity: number
+  baseRate: number
+  availability: string
+  helperIncluded: boolean
+  description: string
+}
+
+export type TransportProfile = Omit<TransportProfileInput, 'phone'> & {
+  id: string
+  phone?: string
+  active: boolean
+}
+
+export function searchTransportProfiles(filters: URLSearchParams, signal: AbortSignal) {
+  return apiFetch<TransportProfile[]>(`/transports/profils?${filters}`, { signal }, false)
+}
+
+export async function getOwnTransportProfile(signal?: AbortSignal) {
+  const profile = await apiFetch<TransportProfile | null | undefined>('/transports/mon-profil', { signal })
+  return profile ?? null
+}
+
+export function saveTransportProfile(input: TransportProfileInput, existing: boolean) {
+  return apiFetch<TransportProfile>(existing ? '/transports/mon-profil' : '/transports/profils', {
+    method: existing ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export async function deactivateTransportProfile() {
+  await apiFetch<void>('/transports/mon-profil', { method: 'DELETE' })
+  return null
 }
 
 export function getProfile() {
@@ -92,50 +137,23 @@ export function uploadAvatar(file: File) {
 }
 
 /**
- * Inscription complete : cree le compte dans Keycloak, stocke la photo obligatoire
- * sur MinIO et cree le profil dans le microservice User.
+ * Crée le compte Keycloak, enregistre le rôle choisi et stocke la photo de profil sur MinIO.
  */
-export async function registerAccount(params: {
-  nom: string
-  email: string
-  telephone: string | null
-  password: string
-  file: File
-}): Promise<Profile> {
+export function registerAccount(params: ProfileUpdate & { password: string; file: File; role?: AccountRole }) {
   const body = new FormData()
   body.append('nom', params.nom)
   body.append('email', params.email)
   if (params.telephone) body.append('telephone', params.telephone)
   body.append('password', params.password)
   body.append('file', params.file)
+  if (params.role && params.role !== 'student') body.append('role', params.role)
 
-  const response = await fetch(`${API_URL}/utilisateurs/register`, {
-    method: 'POST',
-    body,
-  })
-  if (!response.ok) {
-    let message = `Erreur d'inscription (${response.status})`
-    try {
-      const problem = (await response.json()) as { title?: string; detail?: string }
-      message = problem.detail ?? problem.title ?? message
-    } catch {
-      // reponse sans corps JSON
-    }
-    throw new Error(message)
-  }
-  return (await response.json()) as Profile
+  return apiFetch<Profile>('/utilisateurs/register', { method: 'POST', body }, false)
 }
 
-/**
- * Après inscription Keycloak, enregistre le profil dans le microservice User.
- * Appelé une seule fois depuis la page Onboarding.
- */
+/** Enregistre le profil après une inscription effectuée dans Keycloak. */
 export function registerProfile(nom: string, email: string, telephone: string | null) {
-  return apiFetch<Profile>('/utilisateurs/me', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ nom, email, telephone }),
-  })
+  return updateProfile({ nom, email, telephone })
 }
 
 // ─── Marketplace (Meubles) ────────────────────────────────────────────────────

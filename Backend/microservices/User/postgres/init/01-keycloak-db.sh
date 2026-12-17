@@ -21,4 +21,8 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'kc_user')
 SELECT format('CREATE DATABASE %I OWNER %I', :'kc_db', :'kc_user')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'kc_db')
 \gexec
+
+SELECT 'CREATE DATABASE tsh_transport'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'tsh_transport')
+\gexec
 EOSQL

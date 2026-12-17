@@ -2,6 +2,9 @@ package tn.esprit.tsh.user.service;
 
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,6 +21,7 @@ import java.util.UUID;
 @Service
 public class MediaStorageService {
 
+    private static final Logger LOG = LoggerFactory.getLogger(MediaStorageService.class);
     private static final long MAX_SIZE_BYTES = 2L * 1024 * 1024;
     private static final Map<String, String> ALLOWED_TYPES = Map.of(
             "image/jpeg", "jpg",
@@ -70,5 +74,20 @@ public class MediaStorageService {
         }
 
         return publicUrl + "/" + bucket + "/" + objectKey;
+    }
+
+    void deleteAvatar(String photoUrl) {
+        String urlPrefix = publicUrl + "/" + bucket + "/";
+        if (!photoUrl.startsWith(urlPrefix + "avatars/")) {
+            return;
+        }
+        try {
+            minioClient.removeObject(RemoveObjectArgs.builder()
+                    .bucket(bucket)
+                    .object(photoUrl.substring(urlPrefix.length()))
+                    .build());
+        } catch (Exception e) {
+            LOG.warn("Impossible de supprimer la photo d'un compte incomplet", e);
+        }
     }
 }

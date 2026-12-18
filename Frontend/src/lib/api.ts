@@ -308,3 +308,100 @@ export function annulerDemandeMeuble(demandeId: string) {
     method: 'PATCH',
   })
 }
+
+export type MethodePaiement =
+  | 'CARTE_BANCAIRE'
+  | 'D17'
+  | 'FLOUCI'
+  | 'PAIEMENT_A_LA_LIVRAISON'
+
+export type StatutPaiement = 'PAYE' | 'EN_ATTENTE_LIVRAISON' | 'ANNULE'
+
+export interface PaiementRequest {
+  methode: MethodePaiement
+  titulaireCarte?: string | null
+  numeroCarte?: string | null
+  expirationCarte?: string | null
+  cvv?: string | null
+  adresseLivraison?: string | null
+}
+
+export interface PaiementResponse {
+  id: string
+  annonceId: string
+  annonceTitre: string
+  annoncePhotoUrl: string | null
+  vendeurId: string
+  vendeurNom: string
+  acheteurId: string
+  acheteurNom: string
+  montant: number
+  methode: MethodePaiement
+  referenceTransaction: string
+  carteMasquee: string | null
+  adresseLivraison: string | null
+  statut: StatutPaiement
+  datePaiement: string
+}
+
+export function payerAnnonceMeuble(annonceId: string, body: PaiementRequest) {
+  return apiFetch<PaiementResponse>(`/meubles/annonces/${annonceId}/payer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function listMesAchatsMeubles() {
+  return apiFetch<PaiementResponse[]>('/meubles/paiements/achats')
+}
+
+export function listMesVentesMeubles() {
+  return apiFetch<PaiementResponse[]>('/meubles/paiements/ventes')
+}
+
+export interface MessageMeuble {
+  id: string
+  annonceId: string
+  annonceTitre: string
+  expediteurId: string
+  expediteurNom: string
+  destinataireId: string
+  destinataireNom: string
+  contenu: string
+  dateEnvoi: string
+}
+
+export interface DiscussionSummary {
+  annonceId: string
+  annonceTitre: string
+  annoncePhotoUrl: string | null
+  typeOffre: TypeOffre
+  interlocuteurId: string
+  interlocuteurNom: string
+  dernierMessage: string
+  dateDernierMessage: string
+  jeSuisVendeur: boolean
+}
+
+export function envoyerMessageMeuble(
+  annonceId: string,
+  body: { destinataireId?: string; destinataireNom?: string; contenu: string },
+) {
+  return apiFetch<MessageMeuble>(`/meubles/annonces/${annonceId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function listConversationMeuble(annonceId: string, interlocuteurId?: string) {
+  const qs = interlocuteurId
+    ? `?interlocuteurId=${encodeURIComponent(interlocuteurId)}`
+    : ''
+  return apiFetch<MessageMeuble[]>(`/meubles/annonces/${annonceId}/messages${qs}`)
+}
+
+export function listMesDiscussionsMeubles() {
+  return apiFetch<DiscussionSummary[]>('/meubles/discussions')
+}

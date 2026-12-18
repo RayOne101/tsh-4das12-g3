@@ -2,8 +2,10 @@ import { useState } from 'react'
 import {
   ArrowUpRight,
   Check,
+  CreditCard,
   Inbox,
   Loader2,
+  MessageCircle,
   Package,
   Pencil,
   Plus,
@@ -12,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { MarketplaceChatBox } from '@/components/MarketplaceChatBox'
 import {
   accepterDemandeMeuble,
   annulerDemandeMeuble,
@@ -20,6 +23,8 @@ import {
   updateAnnonceMeubleStatut,
   type AnnonceMeuble,
   type DemandeMeuble,
+  type DiscussionSummary,
+  type PaiementResponse,
   type StatutDemande,
   type StatutMeuble,
 } from '@/lib/api'
@@ -38,6 +43,10 @@ interface MyMarketplaceListingsProps {
   items: AnnonceMeuble[]
   demandesRecues: DemandeMeuble[]
   demandesEnvoyees: DemandeMeuble[]
+  discussions: DiscussionSummary[]
+  achats: PaiementResponse[]
+  ventes: PaiementResponse[]
+  currentUserId: string | null
   loading: boolean
   onCreate: () => void
   onEdit: (annonce: AnnonceMeuble) => void
@@ -52,12 +61,16 @@ const DEMANDE_META: Record<StatutDemande, { label: string; className: string }> 
   ANNULEE: { label: 'Annulée', className: 'bg-ink/10 text-ink-soft' },
 }
 
-type PanelTab = 'annonces' | 'recues' | 'envoyees'
+type PanelTab = 'annonces' | 'discussions' | 'demandes' | 'paiements'
 
 export function MyMarketplaceListings({
   items,
   demandesRecues,
   demandesEnvoyees,
+  discussions,
+  achats,
+  ventes,
+  currentUserId,
   loading,
   onCreate,
   onEdit,
@@ -67,6 +80,7 @@ export function MyMarketplaceListings({
   const { toast } = useToast()
   const [tab, setTab] = useState<PanelTab>('annonces')
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [activeThread, setActiveThread] = useState<DiscussionSummary | null>(null)
 
   const pendingRecues = demandesRecues.filter((d) => d.statut === 'EN_ATTENTE').length
 
@@ -150,14 +164,25 @@ export function MyMarketplaceListings({
           </button>
           <button
             type="button"
-            onClick={() => setTab('recues')}
+            onClick={() => setTab('discussions')}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
-              tab === 'recues' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
+              tab === 'discussions' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
+            )}
+          >
+            <MessageCircle className="size-3.5" />
+            Discussions ({discussions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('demandes')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
+              tab === 'demandes' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
             )}
           >
             <Inbox className="size-3.5" />
-            Demandes reçues ({demandesRecues.length})
+            Demandes ({demandesRecues.length + demandesEnvoyees.length})
             {pendingRecues > 0 && (
               <span className="rounded-full bg-clay px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {pendingRecues}
@@ -166,14 +191,14 @@ export function MyMarketplaceListings({
           </button>
           <button
             type="button"
-            onClick={() => setTab('envoyees')}
+            onClick={() => setTab('paiements')}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
-              tab === 'envoyees' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
+              tab === 'paiements' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
             )}
           >
-            <Send className="size-3.5" />
-            Mes offres envoyées ({demandesEnvoyees.length})
+            <CreditCard className="size-3.5" />
+            Paiements ({achats.length + ventes.length})
           </button>
         </div>
 
@@ -301,121 +326,262 @@ export function MyMarketplaceListings({
             })}
           </div>
         )
-      ) : tab === 'recues' ? (
-        demandesRecues.length === 0 ? (
+      ) : tab === 'discussions' ? (
+        discussions.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-            <Inbox className="size-8 text-ink-soft/40" />
-            <p className="text-[13px] font-semibold text-ink">Aucune demande reçue</p>
+            <MessageCircle className="size-8 text-ink-soft/40" />
+            <p className="text-[13px] font-semibold text-ink">Aucune discussion pour le moment</p>
             <p className="text-[11.5px] text-ink-soft">
-              Les offres envoyées par d'autres étudiants sur vos meubles apparaîtront ici.
+              Les échanges de messages (dons, échanges ou questions) apparaîtront ici.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-ink/[0.05]">
-            {demandesRecues.map((d) => {
-              const meta = DEMANDE_META[d.statut]
-              const busy = busyId === d.id
-              return (
-                <div
-                  key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-cream/40 sm:flex-nowrap"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={cn('rounded-full px-2 py-0.5 text-[9.5px] font-semibold', meta.className)}>
-                        {meta.label}
-                      </span>
-                      <span className="text-[11px] font-semibold text-ink">{d.annonceTitre}</span>
-                      {d.prixPropose !== null && (
-                        <span className="text-[11px] font-semibold text-clay-deep">
-                          · Offre : {TND(Number(d.prixPropose))}
+          <div className="grid gap-4 p-4 lg:grid-cols-[0.95fr_1.05fr]">
+            <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+              {discussions.map((thread) => {
+                const selectedThread =
+                  activeThread?.annonceId === thread.annonceId &&
+                  activeThread?.interlocuteurId === thread.interlocuteurId
+                return (
+                  <button
+                    key={`${thread.annonceId}-${thread.interlocuteurId}`}
+                    type="button"
+                    onClick={() => setActiveThread(thread)}
+                    className={cn(
+                      'flex w-full items-start gap-3 p-3.5 text-left transition hover:bg-cream/50',
+                      selectedThread && 'bg-clay-soft/40',
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[12.5px] font-semibold text-ink">
+                          {thread.interlocuteurNom}
                         </span>
-                      )}
+                        <span className="rounded-full bg-cream px-2 py-0.5 text-[9.5px] font-semibold text-ink-soft">
+                          {thread.jeSuisVendeur ? 'Vendeur' : 'Acheteur'} ·{' '}
+                          {labelTypeOffre(thread.typeOffre)}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] font-medium text-clay-deep">
+                        {thread.annonceTitre}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11.5px] text-ink-soft">
+                        {thread.dernierMessage}
+                      </p>
                     </div>
-                    <p className="mt-1 text-[12.5px] text-ink">{d.message}</p>
-                    <p className="mt-0.5 text-[11px] text-ink-soft">
-                      De <strong>{d.demandeurNom}</strong> ·{' '}
-                      {new Date(d.dateCreation).toLocaleString('fr-FR')}
-                    </p>
-                  </div>
+                  </button>
+                )
+              })}
+            </div>
 
-                  {d.statut === 'EN_ATTENTE' && (
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleDemandeAction(d.id, 'accepter')}
-                        className="inline-flex items-center gap-1 rounded-xl bg-sage-soft px-3 py-1.5 text-[11.5px] font-semibold text-sage transition hover:bg-sage hover:text-white disabled:opacity-50"
-                      >
-                        <Check className="size-3.5" />
-                        Accepter
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleDemandeAction(d.id, 'refuser')}
-                        className="inline-flex items-center gap-1 rounded-xl bg-rust-soft px-3 py-1.5 text-[11.5px] font-semibold text-rust transition hover:bg-rust hover:text-white disabled:opacity-50"
-                      >
-                        <X className="size-3.5" />
-                        Refuser
-                      </button>
-                    </div>
-                  )}
+            <div>
+              {activeThread ? (
+                <MarketplaceChatBox
+                  annonceId={activeThread.annonceId}
+                  annonceTitre={activeThread.annonceTitre}
+                  interlocuteurId={
+                    activeThread.jeSuisVendeur ? activeThread.interlocuteurId : undefined
+                  }
+                  interlocuteurNom={activeThread.interlocuteurNom}
+                  currentUserId={currentUserId}
+                  onMessageSent={onChanged}
+                />
+              ) : (
+                <div className="flex h-full min-h-[12rem] items-center justify-center rounded-2xl border border-dashed border-ink/15 p-6 text-center text-[12.5px] text-ink-soft">
+                  Sélectionne une discussion à gauche pour lire et répondre.
                 </div>
-              )
-            })}
+              )}
+            </div>
           </div>
         )
-      ) : demandesEnvoyees.length === 0 ? (
+      ) : tab === 'demandes' ? (
+        demandesRecues.length === 0 && demandesEnvoyees.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+            <Send className="size-8 text-ink-soft/40" />
+            <p className="text-[13px] font-semibold text-ink">Aucune demande</p>
+          </div>
+        ) : (
+          <div className="space-y-4 p-4">
+            <div>
+              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
+                Demandes reçues ({demandesRecues.length})
+              </p>
+              {demandesRecues.length === 0 ? (
+                <p className="text-[12px] text-ink-soft">Aucune demande reçue.</p>
+              ) : (
+                <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+                  {demandesRecues.map((d) => {
+                    const meta = DEMANDE_META[d.statut]
+                    const busy = busyId === d.id
+                    return (
+                      <div
+                        key={d.id}
+                        className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:flex-nowrap"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={cn('rounded-full px-2 py-0.5 text-[9.5px] font-semibold', meta.className)}>
+                              {meta.label}
+                            </span>
+                            <span className="text-[11px] font-semibold text-ink">{d.annonceTitre}</span>
+                            {d.prixPropose !== null && (
+                              <span className="text-[11px] font-semibold text-clay-deep">
+                                · Offre : {TND(Number(d.prixPropose))}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-[12px] text-ink">{d.message}</p>
+                          <p className="mt-0.5 text-[10.5px] text-ink-soft">
+                            De <strong>{d.demandeurNom}</strong> ·{' '}
+                            {new Date(d.dateCreation).toLocaleString('fr-FR')}
+                          </p>
+                        </div>
+
+                        {d.statut === 'EN_ATTENTE' && (
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDemandeAction(d.id, 'accepter')}
+                              className="inline-flex items-center gap-1 rounded-xl bg-sage-soft px-3 py-1.5 text-[11.5px] font-semibold text-sage transition hover:bg-sage hover:text-white disabled:opacity-50"
+                            >
+                              <Check className="size-3.5" />
+                              Accepter
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDemandeAction(d.id, 'refuser')}
+                              className="inline-flex items-center gap-1 rounded-xl bg-rust-soft px-3 py-1.5 text-[11.5px] font-semibold text-rust transition hover:bg-rust hover:text-white disabled:opacity-50"
+                            >
+                              <X className="size-3.5" />
+                              Refuser
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
+                Mes offres envoyées ({demandesEnvoyees.length})
+              </p>
+              {demandesEnvoyees.length === 0 ? (
+                <p className="text-[12px] text-ink-soft">Aucune offre envoyée.</p>
+              ) : (
+                <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+                  {demandesEnvoyees.map((d) => {
+                    const meta = DEMANDE_META[d.statut]
+                    const busy = busyId === d.id
+                    return (
+                      <div
+                        key={d.id}
+                        className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:flex-nowrap"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={cn('rounded-full px-2 py-0.5 text-[9.5px] font-semibold', meta.className)}>
+                              {meta.label}
+                            </span>
+                            <span className="text-[11px] font-semibold text-ink">{d.annonceTitre}</span>
+                            {d.prixPropose !== null && (
+                              <span className="text-[11px] font-semibold text-clay-deep">
+                                · Offre : {TND(Number(d.prixPropose))}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-[12px] text-ink">{d.message}</p>
+                          <p className="mt-0.5 text-[10.5px] text-ink-soft">
+                            Vendeur : <strong>{d.vendeurNom}</strong> ·{' '}
+                            {new Date(d.dateCreation).toLocaleString('fr-FR')}
+                          </p>
+                        </div>
+
+                        {d.statut === 'EN_ATTENTE' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDemandeAction(d.id, 'annuler')}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-ink/15 px-3 py-1.5 text-[11.5px] font-semibold text-ink-soft transition hover:border-rust hover:text-rust disabled:opacity-50"
+                          >
+                            Annuler
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )
+      ) : achats.length === 0 && ventes.length === 0 ? (
         <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-          <Send className="size-8 text-ink-soft/40" />
-          <p className="text-[13px] font-semibold text-ink">Aucune offre envoyée</p>
+          <CreditCard className="size-8 text-ink-soft/40" />
+          <p className="text-[13px] font-semibold text-ink">Aucun paiement enregistré</p>
           <p className="text-[11.5px] text-ink-soft">
-            Ouvrez un meuble dans le catalogue pour envoyer une demande ou une proposition.
+            Vos reçus d'achats et vos ventes apparaîtront ici après paiement.
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-ink/[0.05]">
-          {demandesEnvoyees.map((d) => {
-            const meta = DEMANDE_META[d.statut]
-            const busy = busyId === d.id
-            return (
-              <div
-                key={d.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-cream/40 sm:flex-nowrap"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={cn('rounded-full px-2 py-0.5 text-[9.5px] font-semibold', meta.className)}>
-                      {meta.label}
-                    </span>
-                    <span className="text-[11px] font-semibold text-ink">{d.annonceTitre}</span>
-                    {d.prixPropose !== null && (
-                      <span className="text-[11px] font-semibold text-clay-deep">
-                        · Votre offre : {TND(Number(d.prixPropose))}
+        <div className="space-y-4 p-4">
+          {achats.length > 0 && (
+            <div>
+              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
+                Mes achats ({achats.length})
+              </p>
+              <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+                {achats.map((p) => (
+                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                    <div>
+                      <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
+                      <p className="text-[11px] text-ink-soft">
+                        Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
+                        {p.methode}
+                        {p.carteMasquee ? ` (${p.carteMasquee})` : ''} · Vendeur : {p.vendeurNom}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[13.5px] font-bold text-clay-deep">{TND(Number(p.montant))}</p>
+                      <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[9.5px] font-semibold text-sage">
+                        {p.statut === 'PAYE' ? 'Payé' : 'À la livraison'}
                       </span>
-                    )}
+                    </div>
                   </div>
-                  <p className="mt-1 text-[12.5px] text-ink">{d.message}</p>
-                  <p className="mt-0.5 text-[11px] text-ink-soft">
-                    Vendeur : <strong>{d.vendeurNom}</strong> ·{' '}
-                    {new Date(d.dateCreation).toLocaleString('fr-FR')}
-                  </p>
-                </div>
-
-                {d.statut === 'EN_ATTENTE' && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleDemandeAction(d.id, 'annuler')}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-ink/15 px-3 py-1.5 text-[11.5px] font-semibold text-ink-soft transition hover:border-rust hover:text-rust disabled:opacity-50"
-                  >
-                    Annuler
-                  </button>
-                )}
+                ))}
               </div>
-            )
-          })}
+            </div>
+          )}
+          {ventes.length > 0 && (
+            <div>
+              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
+                Mes ventes ({ventes.length})
+              </p>
+              <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+                {ventes.map((p) => (
+                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                    <div>
+                      <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
+                      <p className="text-[11px] text-ink-soft">
+                        Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
+                        Acheteur : {p.acheteurNom} · {p.methode}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[13.5px] font-bold text-sage">{TND(Number(p.montant))}</p>
+                      <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[9.5px] font-semibold text-sage">
+                        {p.statut === 'PAYE' ? 'Encaissé' : 'À la livraison'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

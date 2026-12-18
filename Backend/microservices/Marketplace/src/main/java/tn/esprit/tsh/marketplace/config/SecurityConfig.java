@@ -18,8 +18,8 @@ import java.util.Map;
 
 /**
  * Keycloak place les roles dans "realm_access.roles" (pas dans "scope").
- * Le converter ci-dessous les expose en authorities Spring : hasRole("ADMIN")
- * fonctionne alors sans configuration supplementaire.
+ * Toutes les routes metier exigent un utilisateur connecte ; le catalogue est visible
+ * par tous les utilisateurs authentifies.
  */
 @Configuration
 @EnableWebSecurity

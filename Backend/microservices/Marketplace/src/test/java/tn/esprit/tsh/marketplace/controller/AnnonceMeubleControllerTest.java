@@ -16,6 +16,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tn.esprit.tsh.marketplace.repository.AnnonceMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.DemandeMeubleRepository;
+import tn.esprit.tsh.marketplace.repository.MessageMeubleRepository;
+import tn.esprit.tsh.marketplace.repository.PaiementMeubleRepository;
 
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,12 @@ class AnnonceMeubleControllerTest {
     private ObjectMapper objectMapper;
 
     @Autowired
+    private PaiementMeubleRepository paiementRepository;
+
+    @Autowired
+    private MessageMeubleRepository messageRepository;
+
+    @Autowired
     private DemandeMeubleRepository demandeRepository;
 
     @Autowired
@@ -51,14 +59,20 @@ class AnnonceMeubleControllerTest {
 
     @BeforeEach
     void cleanDb() {
+        paiementRepository.deleteAll();
+        messageRepository.deleteAll();
         demandeRepository.deleteAll();
         annonceRepository.deleteAll();
     }
 
     @Test
-    void listWithoutTokenReturns401() throws Exception {
+    void listWithoutTokenReturns401AndAnyAuthenticatedUserCanViewAll() throws Exception {
         mockMvc.perform(get("/api/meubles/annonces"))
                 .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/meubles/annonces")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()))))
+                .andExpect(status().isOk());
     }
 
     @Test

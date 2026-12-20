@@ -79,6 +79,19 @@
 }
 
 @layer components {
+  .public-layout:has(> main > [data-fill-public-viewport]) {
+    height: 100dvh;
+    overflow: hidden;
+
+    > main {
+      @apply flex min-h-0 flex-col;
+    }
+
+    > footer {
+      display: none;
+    }
+  }
+
   .display {
     font-weight: 600;
     letter-spacing: -0.048em;

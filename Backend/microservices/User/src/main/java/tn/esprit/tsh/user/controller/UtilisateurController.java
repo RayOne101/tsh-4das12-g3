@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.Validator;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import tn.esprit.tsh.user.dto.InscriptionRequest;
 import tn.esprit.tsh.user.dto.ProfilUpdateRequest;
 import tn.esprit.tsh.user.dto.UtilisateurResponse;
 import tn.esprit.tsh.user.entity.RoleType;
@@ -20,6 +22,7 @@ import tn.esprit.tsh.user.entity.Utilisateur;
 import tn.esprit.tsh.user.exception.ResourceNotFoundException;
 import tn.esprit.tsh.user.mapper.UtilisateurMapper;
 import tn.esprit.tsh.user.service.IUtilisateurService;
+import tn.esprit.tsh.user.service.InscriptionService;
 import tn.esprit.tsh.user.service.KeycloakAdminService;
 import tn.esprit.tsh.user.service.MediaStorageService;
 
@@ -37,13 +40,19 @@ public class UtilisateurController {
     private final IUtilisateurService utilisateurService;
     private final MediaStorageService mediaStorageService;
     private final KeycloakAdminService keycloakAdminService;
+    private final InscriptionService inscriptionService;
+    private final Validator validator;
 
     public UtilisateurController(IUtilisateurService utilisateurService,
                                  MediaStorageService mediaStorageService,
-                                 KeycloakAdminService keycloakAdminService) {
+                                 KeycloakAdminService keycloakAdminService,
+                                 InscriptionService inscriptionService,
+                                 Validator validator) {
         this.utilisateurService = utilisateurService;
         this.mediaStorageService = mediaStorageService;
         this.keycloakAdminService = keycloakAdminService;
+        this.inscriptionService = inscriptionService;
+        this.validator = validator;
     }
 
     @PostMapping(value = "/register", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -56,7 +65,8 @@ public class UtilisateurController {
             @RequestParam("email") String email,
             @RequestParam(value = "telephone", required = false) String telephone,
             @RequestParam("password") String password,
-            @RequestParam("file") MultipartFile fichier) {
+            @RequestParam("file") MultipartFile fichier,
+            @RequestParam(value = "role", required = false) String role) {
         if (nom == null || nom.trim().length() < 2) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nom complet invalide (2 caracteres minimum)");
         }
@@ -70,6 +80,22 @@ public class UtilisateurController {
 
         // Valider l'image avant de creer le compte dans Keycloak
         mediaStorageService.validateAvatar(fichier);
+
+        InscriptionRequest.AccountType accountType = InscriptionRequest.AccountType.STUDENT;
+        if (role != null) {
+            try {
+                accountType = InscriptionRequest.AccountType.parse(role);
+            } catch (IllegalArgumentException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type de compte invalide");
+            }
+        }
+        if (accountType != InscriptionRequest.AccountType.STUDENT) {
+            var request = new InscriptionRequest(nom, email, telephone, password, accountType);
+            if (!validator.validate(request).isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Donnees d'inscription invalides");
+            }
+            return ResponseEntity.status(HttpStatus.CREATED).body(inscriptionService.inscrire(request, fichier));
+        }
 
         String keycloakId = keycloakAdminService.creerUtilisateur(nom.trim(), email.trim().toLowerCase(), password);
         String photoUrl = mediaStorageService.uploadAvatar(keycloakId, fichier);
@@ -130,9 +156,13 @@ public class UtilisateurController {
 
     private static RoleType role(Jwt jwt) {
         Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
-        if (realmAccess != null && realmAccess.get("roles") instanceof List<?> roles
-                && roles.contains("ROLE_ADMIN")) {
-            return RoleType.ROLE_ADMIN;
+        if (realmAccess != null && realmAccess.get("roles") instanceof List<?> roles) {
+            for (RoleType role : List.of(RoleType.ROLE_ADMIN, RoleType.ROLE_PROPRIETAIRE,
+                    RoleType.ROLE_TRANSPORTEUR)) {
+                if (roles.contains(role.name())) {
+                    return role;
+                }
+            }
         }
         return RoleType.ROLE_USER;
     }

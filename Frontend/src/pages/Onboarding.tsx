@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,28 +12,55 @@ import {
   Lock,
   Mail,
   Phone,
+  Truck,
   Upload,
   User,
 } from 'lucide-react'
 import { Brand } from '@/components/Brand'
 import { useAuth } from '@/lib/auth'
-import type { Role } from '@/lib/data'
+import type { AccountRole } from '@/lib/data'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { USE_MOCKS, registerAccount } from '@/lib/api'
+import { registerAccount } from '@/lib/api'
+
+const accountOptions = [
+  {
+    value: 'student',
+    icon: GraduationCap,
+    title: 'Je cherche un logement',
+    text: 'Consulter les annonces et organiser mon déménagement.',
+    destination: '/logements',
+  },
+  {
+    value: 'owner',
+    icon: Building2,
+    title: 'Je mets un logement en location',
+    text: 'Publier et gérer mes annonces de logement.',
+    destination: '/app/annonces/nouvelle',
+  },
+  {
+    value: 'transporter',
+    icon: Truck,
+    title: 'Je propose un service de transport',
+    text: 'Créer mon profil transporteur et proposer mes prestations.',
+    destination: '/demenagement?profil=creer',
+  },
+] as const
 
 export function Onboarding() {
   const navigate = useNavigate()
-  const { login, signIn, authEnabled, updateSessionImage } = useAuth()
+  const [params] = useSearchParams()
+  const { session, isAuthenticated, authEnabled, registerDemo, signIn, updateSessionImage } = useAuth()
   const { toast } = useToast()
   const [step, setStep] = useState(1)
-  const [role, setRole] = useState<Role>('student')
+  const [role, setRole] = useState<AccountRole>(() =>
+    accountOptions.find((option) => option.value === params.get('role'))?.value ?? 'student',
+  )
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null)
   const avatarInputRef = useRef<HTMLInputElement>(null)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
   const [form, setForm] = useState({
     nom: '',
     email: '',
@@ -42,6 +69,11 @@ export function Onboarding() {
     confirmPassword: '',
   })
   const [consent, setConsent] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+
+  const destination = accountOptions.find((option) => option.value === role)?.destination ?? '/logements'
+  const loginPath = `/connexion?returnTo=${encodeURIComponent(destination)}`
 
   const handleAvatarSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -101,57 +133,45 @@ export function Onboarding() {
       consent)
 
   const finish = async () => {
-    if (!avatarFile) {
-      toast('Une photo de profil est obligatoire pour creer votre compte.', 'error')
-      return
-    }
-    if (!isPasswordStrong) {
-      toast('Le mot de passe ne respecte pas les criteres de securite.', 'error')
-      return
-    }
-
-    // Mode reel (Keycloak + Microservice User + MinIO + Kafka)
-    if (!USE_MOCKS && authEnabled) {
-      setSubmitting(true)
-      try {
+    if (!canContinue || !avatarFile || submitting) return
+    const name = form.nom.trim()
+    const email = form.email.trim().toLowerCase()
+    setSubmitting(true)
+    setError('')
+    let accountCreated = false
+    try {
+      if (authEnabled) {
         const created = await registerAccount({
-          nom: form.nom.trim(),
-          email: form.email.trim(),
+          nom: name,
+          email,
           telephone: form.telephone.trim() || null,
           password: form.password,
+          role,
           file: avatarFile,
         })
-
-        // Connexion automatique avec le compte Keycloak nouvellement cree
-        await signIn('student', form.email.trim(), form.password)
-        if (created.photoUrl) {
-          updateSessionImage(created.photoUrl)
-        }
-
-        toast(`Bienvenue sur TSH, ${created.nom.split(' ')[0]} ! Ton compte est pret.`, 'success')
-        navigate('/logements')
-      } catch (err) {
-        toast(
-          err instanceof Error ? err.message : 'Creation du compte impossible.',
-          'error',
-        )
-      } finally {
-        setSubmitting(false)
+        accountCreated = true
+        await signIn('student', email, form.password)
+        if (created.photoUrl) updateSessionImage(created.photoUrl)
+      } else {
+        registerDemo(role, { name, email, image: avatarPreview ?? undefined })
       }
-      return
+      toast(`Bienvenue sur TSH, ${name.split(' ')[0]} ! Ton compte est prêt.`, 'success')
+      navigate(destination, { replace: true })
+    } catch (err) {
+      if (accountCreated) {
+        toast('Ton compte a été créé. Connecte-toi pour continuer.', 'info')
+        navigate(loginPath, { replace: true })
+      } else {
+        setError(err instanceof Error ? err.message : 'Impossible de créer ton compte. Réessaie.')
+      }
+    } finally {
+      setSubmitting(false)
     }
+  }
 
-    // Mode demo sans backend
-    if (avatarPreview) {
-      updateSessionImage(avatarPreview)
-    }
-    login(role, {
-      name: form.nom.trim() || 'Etudiant TSH',
-      email: form.email.trim() || 'etudiant@tsh.tn',
-      image: avatarPreview || undefined,
-    })
-    toast(`Bienvenue sur TSH, ${form.nom.split(' ')[0] || ''} ! Ton compte est pret.`, 'success')
-    navigate('/logements')
+  if (isAuthenticated && !submitting) {
+    const accountRole = session?.roles.includes(role) ? role : session?.role
+    return <Navigate to={accountOptions.find((option) => option.value === accountRole)?.destination ?? '/logements'} replace />
   }
 
   return (
@@ -161,7 +181,8 @@ export function Onboarding() {
         <Brand />
         <button
           type="button"
-          onClick={() => navigate('/connexion')}
+          onClick={() => navigate(loginPath)}
+          disabled={submitting}
           className="text-[12px] font-semibold text-ink-soft transition hover:text-ink"
         >
           J'ai déjà un compte · <span className="text-clay-deep underline">Se connecter</span>
@@ -220,24 +241,12 @@ export function Onboarding() {
                 <h2 className="display mt-2 text-[clamp(1.7rem,3vw,2.3rem)]">
                   Tu viens ici pour…
                 </h2>
-                <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                  {[
-                    {
-                      value: 'student' as Role,
-                      icon: GraduationCap,
-                      title: 'Trouver un logement',
-                      text: 'Étudiant, colocation, meubles et transport.',
-                    },
-                    {
-                      value: 'owner' as Role,
-                      icon: Building2,
-                      title: 'Publier des offres',
-                      text: 'Propriétaire, bailleur ou transporteur.',
-                    },
-                  ].map((option) => (
+                <div className="mb-6 mt-6 grid gap-3 sm:grid-cols-3">
+                  {accountOptions.map((option) => (
                     <button
                       key={option.value}
                       type="button"
+                      aria-pressed={role === option.value}
                       onClick={() => setRole(option.value)}
                       className={cn(
                         'rounded-[1.4rem] border p-5 text-left transition',
@@ -328,6 +337,7 @@ export function Onboarding() {
                       <input
                         id="nom"
                         required
+                        maxLength={100}
                         value={form.nom}
                         onChange={(e) => set('nom', e.target.value)}
                         placeholder="Yasmine Chaabane"
@@ -346,6 +356,7 @@ export function Onboarding() {
                         id="reg-email"
                         type="email"
                         required
+                        maxLength={254}
                         value={form.email}
                         onChange={(e) => set('email', e.target.value)}
                         placeholder="nom@exemple.tn"
@@ -363,6 +374,7 @@ export function Onboarding() {
                       <input
                         id="reg-phone"
                         type="tel"
+                        maxLength={20}
                         value={form.telephone}
                         onChange={(e) => set('telephone', e.target.value)}
                         placeholder="+216 22 123 456"
@@ -381,6 +393,8 @@ export function Onboarding() {
                         id="reg-password"
                         type={showPassword ? 'text' : 'password'}
                         required
+                        autoComplete="new-password"
+                        maxLength={128}
                         value={form.password}
                         onChange={(e) => set('password', e.target.value)}
                         placeholder="••••••••"
@@ -450,6 +464,8 @@ export function Onboarding() {
                         id="reg-confirm"
                         type={showConfirm ? 'text' : 'password'}
                         required
+                        autoComplete="new-password"
+                        maxLength={128}
                         value={form.confirmPassword}
                         onChange={(e) => set('confirmPassword', e.target.value)}
                         placeholder="••••••••"
@@ -494,6 +510,7 @@ export function Onboarding() {
                     confidentialité de TSH.
                   </span>
                 </label>
+                {error && <p role="alert" className="my-3 text-sm font-medium text-red-700">{error}</p>}
               </div>
             )}
 
@@ -502,7 +519,7 @@ export function Onboarding() {
               <button
                 type="button"
                 onClick={() => setStep((s) => Math.max(1, s - 1))}
-                disabled={step === 1}
+                disabled={step === 1 || submitting}
                 className="btn-ghost btn-sm disabled:invisible"
               >
                 <ArrowLeft className="size-3.5" />
@@ -512,7 +529,7 @@ export function Onboarding() {
                 <button
                   type="button"
                   onClick={() => setStep((s) => s + 1)}
-                  disabled={!canContinue}
+                  disabled={!canContinue || submitting}
                   className="btn-primary btn-sm"
                 >
                   Continuer
@@ -528,7 +545,7 @@ export function Onboarding() {
                   {submitting ? (
                     <>
                       <Loader2 className="size-3.5 animate-spin" />
-                      Création du compte...
+                      Création du compte…
                     </>
                   ) : (
                     <>

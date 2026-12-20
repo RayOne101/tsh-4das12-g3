@@ -6,22 +6,63 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-final class JwtUtils {
+public final class JwtUtils {
 
     private JwtUtils() {
     }
 
-    static UUID userId(Jwt jwt) {
+    public static UUID userId(Jwt jwt) {
         return UUID.fromString(jwt.getSubject());
     }
 
-    static String nomUtilisateur(Jwt jwt) {
-        String name = jwt.getClaimAsString("name");
-        return name != null && !name.isBlank() ? name : jwt.getClaimAsString("preferred_username");
+    public static String nomUtilisateur(Jwt jwt) {
+        String name = firstNonBlank(
+                jwt.getClaimAsString("name"),
+                jwt.getClaimAsString("preferred_username"),
+                jwt.getClaimAsString("email"),
+                jwt.getSubject());
+        return name != null ? name.trim() : "Utilisateur";
     }
 
-    static boolean estAdmin(Jwt jwt) {
+    public static boolean estAdmin(Jwt jwt) {
         Map<String, Object> realm = jwt.getClaimAsMap("realm_access");
-        return realm != null && realm.get("roles") instanceof List<?> roles && roles.contains("ROLE_ADMIN");
+        if (realm == null || !(realm.get("roles") instanceof List<?> roles)) {
+            return false;
+        }
+        return roles.stream()
+                .filter(r -> r != null)
+                .map(String::valueOf)
+                .anyMatch(JwtUtils::isAdminRole);
+    }
+
+    public static boolean isAdminRole(String role) {
+        String value = role == null ? "" : role.trim();
+        if (value.regionMatches(true, 0, "ROLE_", 0, 5)) {
+            value = value.substring(5);
+        }
+        return value.equalsIgnoreCase("ADMIN");
+    }
+
+    public static String toGrantedAuthority(String role) {
+        String value = role == null ? "" : role.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
+        if (value.regionMatches(true, 0, "ROLE_", 0, 5)) {
+            return "ROLE_" + value.substring(5).toUpperCase();
+        }
+        return "ROLE_" + value.toUpperCase();
+    }
+
+    private static String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 }

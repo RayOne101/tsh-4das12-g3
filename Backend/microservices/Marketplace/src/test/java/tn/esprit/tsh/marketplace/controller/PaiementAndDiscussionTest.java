@@ -177,4 +177,115 @@ class PaiementAndDiscussionTest {
                 .andExpect(jsonPath("$[0].annonceId").value(annonceId))
                 .andExpect(jsonPath("$[0].jeSuisVendeur").value(true));
     }
+
+    @Test
+    void vendeurNePeutPasDemarrerDiscussion() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/meubles/annonces")
+                        .with(jwt().jwt(j -> j.subject(sellerId.toString()).claim("name", "Vendeur")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "titre": "Chaise vendeur",
+                                  "categorie": "BUREAU",
+                                  "typeOffre": "VENTE",
+                                  "etat": "BON_ETAT",
+                                  "prix": 180,
+                                  "ville": "Tunis"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String annonceId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/messages")
+                        .with(jwt().jwt(j -> j.subject(sellerId.toString()).claim("name", "Vendeur")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"destinataireId": "%s", "contenu": "Bonjour, cette chaise est disponible ?"}
+                                """.formatted(buyerId)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/messages")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()).claim("name", "Acheteur")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"contenu": "Bonjour, je suis interessé"}
+                                """))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/messages")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()).claim("name", "Acheteur")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"contenu": "Je peux passer demain"}
+                                """))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/messages")
+                        .with(jwt().jwt(j -> j.subject(sellerId.toString()).claim("name", "Vendeur")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"destinataireId": "%s", "contenu": "Parfait, a demain"}
+                                """.formatted(buyerId)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/meubles/discussions")
+                        .with(jwt().jwt(j -> j.subject(sellerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].annonceId").value(annonceId))
+                .andExpect(jsonPath("$[0].interlocuteurId").value(buyerId.toString()));
+
+        mockMvc.perform(get("/api/meubles/annonces/" + annonceId + "/messages")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3));
+    }
+
+    @Test
+    void paiementCarteRefuseeRetourneEcheuEtConserveAnnonceActive() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/meubles/annonces")
+                        .with(jwt().jwt(j -> j.subject(sellerId.toString()).claim("name", "Vendeur")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "titre": "Chaise payement",
+                                  "categorie": "BUREAU",
+                                  "typeOffre": "VENTE",
+                                  "etat": "BON_ETAT",
+                                  "prix": 180,
+                                  "ville": "Tunis"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String annonceId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/payer")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()).claim("name", "Acheteur")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "methode": "CARTE_BANCAIRE",
+                                  "titulaireCarte": "Etudiant TSH",
+                                  "numeroCarte": "4242 4242 4242 4241",
+                                  "expirationCarte": "12/28",
+                                  "cvv": "123"
+                                }
+                                """))
+                .andExpect(status().is(402))
+                .andExpect(jsonPath("$.statut").value("ECHOU"))
+                .andExpect(jsonPath("$.montant").value(180));
+
+        mockMvc.perform(get("/api/meubles/annonces/" + annonceId)
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.statut").value("ACTIVE"));
+
+        mockMvc.perform(get("/api/meubles/paiements/achats")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].statut").value("ECHOU"));
+    }
 }

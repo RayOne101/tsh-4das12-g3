@@ -68,6 +68,11 @@ public class DiscussionMeubleServiceImpl implements IDiscussionMeubleService {
                         "Vous ne pouvez pas vous envoyer un message a vous-meme");
             }
             destinataireId = dto.destinataireId();
+            if (!messageRepository.existsByAnnonceIdAndExpediteurIdAndDestinataireId(
+                    annonceId, destinataireId, annonce.getVendeurId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "Seuls l'acheteur peuvent demarrer une discussion sur cette annonce");
+            }
             destinataireNom = resoudreNomDestinataire(annonceId, expediteurId, destinataireId, dto.destinataireNom());
         } else {
             destinataireId = annonce.getVendeurId();

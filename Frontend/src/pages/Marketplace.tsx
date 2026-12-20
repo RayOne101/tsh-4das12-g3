@@ -45,7 +45,6 @@ import { useAuth } from '@/lib/auth'
 import { useFavorites } from '@/lib/favorites'
 import { furniture, TND, avatar } from '@/lib/data'
 import { GOUVERNORATS_TUNISIE, fromAnnonceMeuble, type MarketplaceItem } from '@/lib/marketplace'
-import { loadTokens } from '@/lib/oidc'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -70,7 +69,7 @@ const mockItems: MarketplaceItem[] = furniture.map((item) => ({
 
 export function Marketplace() {
   const { toast } = useToast()
-  const { isAuthenticated, session } = useAuth()
+  const { isAuthenticated, session, userId } = useAuth()
   const { favorites, toggleFavorite } = useFavorites()
   const [onlyFavorites, setOnlyFavorites] = useState(false)
   const [myListingsOpen, setMyListingsOpen] = useState(false)
@@ -102,11 +101,11 @@ export function Marketplace() {
   const [demandePrix, setDemandePrix] = useState('')
   const [sendingDemande, setSendingDemande] = useState(false)
 
-  const currentUserSub = loadTokens()?.claims.sub ?? null
+  const currentUserSub = userId
   const isAdminUser = session?.role === 'admin'
 
   const loadRealData = useCallback(async () => {
-    if (!realMode || !isAuthenticated) {
+    if (!realMode || !isAuthenticated || !currentUserSub) {
       setRealAnnonces([])
       setMyAnnonces([])
       setDemandesRecues([])
@@ -114,6 +113,8 @@ export function Marketplace() {
       setDiscussions([])
       setAchats([])
       setVentes([])
+      setSelected(null)
+      setMyListingsOpen(false)
       return
     }
     setLoadingCatalog(true)
@@ -144,7 +145,7 @@ export function Marketplace() {
       setLoadingCatalog(false)
       setLoadingMine(false)
     }
-  }, [realMode, isAuthenticated, toast])
+  }, [realMode, isAuthenticated, currentUserSub, toast])
 
   useEffect(() => {
     loadRealData()
@@ -258,8 +259,7 @@ export function Marketplace() {
     Boolean(currentUserSub) &&
     selected?.vendeurId === currentUserSub
 
-  const canDeleteSelected =
-    Boolean(selected?.raw) && (canModifySelected || isAdminUser)
+  const canDeleteSelected = canModifySelected
 
   return (
     <>

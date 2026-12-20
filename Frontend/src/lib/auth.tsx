@@ -24,6 +24,7 @@ export interface Session {
 
 interface AuthContextValue {
   session: Session | null
+  userId: string | null
   isAuthenticated: boolean
   /** true si la connexion reelle Keycloak est configuree (VITE_KEYCLOAK_URL). */
   authEnabled: boolean
@@ -43,6 +44,9 @@ interface AuthContextValue {
 }
 
 const STORAGE_KEY = 'tsh.demo.session'
+const USER_AVATAR_KEY = 'tsh.user.avatar'
+const MARKETPLACE_CHAT_KEY = 'tsh.marketplace.chat.threads'
+const USER_SCOPED_KEYS = [STORAGE_KEY, USER_AVATAR_KEY, MARKETPLACE_CHAT_KEY, 'tsh.oidc.tokens']
 
 const profiles: Record<Exclude<Role, 'guest'>, { name: string; email: string; image: string }> = {
   user: {
@@ -65,6 +69,28 @@ const profiles: Record<Exclude<Role, 'guest'>, { name: string; email: string; im
     email: 'sami.moderateur@tsh.tn',
     image: avatar(60),
   },
+}
+
+function clearUserState() {
+  try {
+    for (const key of USER_SCOPED_KEYS) {
+      localStorage.removeItem(key)
+      sessionStorage.removeItem(key)
+    }
+    // purge any other user-scoped app keys while preserving unrelated settings
+    for (const store of [localStorage, sessionStorage]) {
+      const toRemove: string[] = []
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i)
+        if (k && (k.startsWith('tsh.demo.') || k.startsWith('tsh.oidc.') || k.startsWith('tsh.user.') || k.startsWith('tsh.marketplace.chat.'))) {
+          toRemove.push(k)
+        }
+      }
+      toRemove.forEach((k) => store.removeItem(k))
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -103,7 +129,7 @@ function sessionFromTokens(tokens: Tokens): Session {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [avatarOverride, setAvatarOverride] = useState<string | null>(() => {
     try {
-      return localStorage.getItem('tsh.user.avatar')
+      return localStorage.getItem(USER_AVATAR_KEY)
     } catch {
       return null
     }
@@ -130,7 +156,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return
     }
     let cancelled = false
+    // Force l'utilisation du jeton courant (pas un ancien jeton en cache)
     setAccessToken(tokens.accessToken)
+    setProfileOverride(null)
     getProfile()
       .then((profile) => {
         if (cancelled) return
@@ -141,7 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         })
         if (profile.photoUrl) {
           try {
-            localStorage.setItem('tsh.user.avatar', profile.photoUrl)
+            localStorage.setItem(USER_AVATAR_KEY, profile.photoUrl)
           } catch {
             // ignore
           }
@@ -154,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [tokens])
+  }, [tokens?.accessToken])
 
   useEffect(() => {
     if (AUTH_ENABLED) return
@@ -194,20 +222,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string,
       options?: { requireAdmin?: boolean },
     ) => {
-      try {
-        localStorage.removeItem('tsh.user.avatar')
-      } catch {
-        // ignore
-      }
+      // Purge complete de l'ancien etat utilisateur avant d'ouvrir une nouvelle session
+      clearUserState()
       setAvatarOverride(null)
       setProfileOverride(null)
+      setDemoSession(null)
+      setTokens(null)
+      setAccessToken(null)
 
       const next = await signInWithPassword(target, username, password)
       if (options?.requireAdmin && !isAdmin(next)) {
+        clearUserState()
         storeTokens(null)
         setTokens(null)
+        setAccessToken(null)
         throw new Error('ROLE_ADMIN requis')
       }
+      storeTokens(next)
       setAccessToken(next.accessToken)
       setTokens(next)
       return next
@@ -217,7 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateSessionImage = useCallback((imageUrl: string) => {
     try {
-      localStorage.setItem('tsh.user.avatar', imageUrl)
+      localStorage.setItem(USER_AVATAR_KEY, imageUrl)
     } catch {
       // stockage local indisponible
     }
@@ -226,21 +257,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const logout = useCallback(() => {
-    try {
-      localStorage.removeItem('tsh.user.avatar')
-    } catch {
-      // stockage local indisponible
-    }
+    const currentTokens = tokens
+    // Supprime tout l'etat utilisateur local (token, profil, caches) avant de quitter
+    clearUserState()
     setAvatarOverride(null)
     setProfileOverride(null)
-    if (AUTH_ENABLED) {
-      setTokens(null)
-      storeTokens(null)
-      setAccessToken(null)
-      endSession(tokens?.target ?? 'student', tokens?.idToken ?? null)
-      return
-    }
     setDemoSession(null)
+    setTokens(null)
+    storeTokens(null)
+    setAccessToken(null)
+    if (AUTH_ENABLED) {
+      // Deconnexion complete cote Keycloak (termine la session SSO)
+      endSession(currentTokens?.target ?? 'student', currentTokens?.idToken ?? null)
+    }
   }, [tokens])
 
   const switchRole = useCallback(
@@ -261,9 +290,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const expire = useCallback(() => {
-    setDemoSession((current) =>
-      current ? { ...current, expiresAt: Date.now() - 1000 } : current,
-    )
+    clearUserState()
+    setAvatarOverride(null)
+    setProfileOverride(null)
+    setTokens(null)
+    storeTokens(null)
+    setAccessToken(null)
+    setDemoSession(null)
   }, [])
 
   const session = useMemo(() => {
@@ -277,9 +310,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [tokens, demoSession, avatarOverride, profileOverride])
 
+  const userId = AUTH_ENABLED ? (tokens?.claims.sub ?? null) : null
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
+      userId,
       isAuthenticated: Boolean(session),
       authEnabled: AUTH_ENABLED,
       login,
@@ -289,7 +325,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       expire,
       updateSessionImage,
     }),
-    [session, login, signIn, logout, switchRole, expire, updateSessionImage],
+    [session, userId, login, signIn, logout, switchRole, expire, updateSessionImage],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -12,6 +12,9 @@ import java.util.UUID;
 @Repository
 public interface MessageMeubleRepository extends JpaRepository<MessageMeuble, UUID> {
 
+    boolean existsByAnnonceIdAndExpediteurIdAndDestinataireId(
+            UUID annonceId, UUID expediteurId, UUID destinataireId);
+
     @Query("""
             SELECT m FROM MessageMeuble m
             WHERE m.annonce.id = :annonceId

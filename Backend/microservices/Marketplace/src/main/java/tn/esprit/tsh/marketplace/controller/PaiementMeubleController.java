@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import tn.esprit.tsh.marketplace.dto.PaiementRequest;
 import tn.esprit.tsh.marketplace.dto.PaiementResponse;
+import tn.esprit.tsh.marketplace.entity.StatutPaiement;
 import tn.esprit.tsh.marketplace.service.IPaiementMeubleService;
 
 import java.util.List;
@@ -33,6 +34,9 @@ public class PaiementMeubleController {
                                                   @Valid @RequestBody PaiementRequest dto) {
         PaiementResponse res = service.payer(
                 annonceId, JwtUtils.userId(jwt), JwtUtils.nomUtilisateur(jwt), dto);
+        if (res.statut() == StatutPaiement.ECHOU) {
+            return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(res);
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(res);
     }
 

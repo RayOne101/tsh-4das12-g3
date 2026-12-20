@@ -18,6 +18,7 @@ import tn.esprit.tsh.marketplace.repository.AnnonceMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.DemandeMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.PaiementMeubleRepository;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -66,20 +67,11 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
                     "Vous ne pouvez pas acheter votre propre annonce");
         }
 
-        String carteMasquee = null;
-        if (dto.methode() == MethodePaiement.CARTE_BANCAIRE) {
-            carteMasquee = validerEtMasquerCarte(dto);
-        }
-
         String nomOfficiel = resoudreNomAcheteur(acheteurNom);
-        StatutPaiement statutPaiement = dto.methode() == MethodePaiement.PAIEMENT_A_LA_LIVRAISON
-                ? StatutPaiement.EN_ATTENTE_LIVRAISON
-                : StatutPaiement.PAYE;
-        StatutMeuble nouveauStatutAnnonce = dto.methode() == MethodePaiement.PAIEMENT_A_LA_LIVRAISON
-                ? StatutMeuble.RESERVEE
-                : StatutMeuble.VENDUE;
-
         String reference = "TSH-MKT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        String adresseLivraison = dto.adresseLivraison() != null && !dto.adresseLivraison().isBlank()
+                ? dto.adresseLivraison().trim()
+                : annonce.getVille();
 
         PaiementMeuble paiement = PaiementMeuble.builder()
                 .annonce(annonce)
@@ -88,12 +80,26 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
                 .montant(annonce.getPrix())
                 .methode(dto.methode())
                 .referenceTransaction(reference)
-                .carteMasquee(carteMasquee)
-                .adresseLivraison(dto.adresseLivraison() != null && !dto.adresseLivraison().isBlank()
-                        ? dto.adresseLivraison().trim() : annonce.getVille())
-                .statut(statutPaiement)
+                .carteMasquee(null)
+                .adresseLivraison(adresseLivraison)
+                .statut(StatutPaiement.ECHOU)
                 .datePaiement(LocalDateTime.now())
                 .build();
+
+        if (dto.methode() == MethodePaiement.CARTE_BANCAIRE) {
+            if (carteRefusee(dto)) {
+                return PaiementMapper.toResponse(paiementRepository.save(paiement));
+            }
+            paiement.setCarteMasquee(validerEtMasquerCarte(dto));
+        }
+
+        paiement.setStatut(dto.methode() == MethodePaiement.PAIEMENT_A_LA_LIVRAISON
+                ? StatutPaiement.EN_ATTENTE_LIVRAISON
+                : StatutPaiement.PAYE);
+
+        StatutMeuble nouveauStatutAnnonce = dto.methode() == MethodePaiement.PAIEMENT_A_LA_LIVRAISON
+                ? StatutMeuble.RESERVEE
+                : StatutMeuble.VENDUE;
 
         annonce.setStatut(nouveauStatutAnnonce);
         annonceRepository.save(annonce);
@@ -146,6 +152,48 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code CVV invalide (3 ou 4 chiffres)");
         }
         return "**** **** **** " + digits.substring(digits.length() - 4);
+    }
+
+    private static boolean carteRefusee(PaiementRequest dto) {
+        if (dto.titulaireCarte() == null || dto.titulaireCarte().isBlank()) {
+            return false;
+        }
+        String digits = dto.numeroCarte() == null ? "" : dto.numeroCarte().replaceAll("\\D", "");
+        if (digits.length() < 12 || digits.length() > 19) {
+            return false;
+        }
+        if (dto.expirationCarte() == null || !dto.expirationCarte().trim().matches("^(0[1-9]|1[0-2])/\\d{2}$")) {
+            return false;
+        }
+        if (dto.cvv() == null || !dto.cvv().trim().matches("^\\d{3,4}$")) {
+            return false;
+        }
+        return expirationPassee(dto.expirationCarte()) || !luhnValide(digits);
+    }
+
+    private static boolean expirationPassee(String expiration) {
+        String[] parts = expiration.trim().split("/");
+        int mois = Integer.parseInt(parts[0]);
+        int annee = 2000 + Integer.parseInt(parts[1]);
+        LocalDate fin = LocalDate.of(annee, mois, 1).plusMonths(1).minusDays(1);
+        return !LocalDate.now().isBefore(fin);
+    }
+
+    private static boolean luhnValide(String numero) {
+        int somme = 0;
+        boolean doublePosition = false;
+        for (int i = numero.length() - 1; i >= 0; i--) {
+            int chiffre = numero.charAt(i) - '0';
+            if (doublePosition) {
+                chiffre *= 2;
+                if (chiffre > 9) {
+                    chiffre -= 9;
+                }
+            }
+            somme += chiffre;
+            doublePosition = !doublePosition;
+        }
+        return somme % 10 == 0;
     }
 
     private String resoudreNomAcheteur(String fallbackNom) {

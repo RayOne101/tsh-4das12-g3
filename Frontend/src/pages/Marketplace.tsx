@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   ArrowUpRight,
   BadgeCheck,
+  CreditCard,
   Heart,
   Loader2,
   LogIn,
@@ -20,20 +21,30 @@ import { EmptyState } from '@/components/ui'
 import { Photo } from '@/components/Photo'
 import { MyListingsInline } from '@/components/MyListingsInline'
 import { MarketplaceFormModal } from '@/components/MarketplaceFormModal'
+import { MarketplaceCheckoutModal } from '@/components/MarketplaceCheckoutModal'
+import { MarketplaceChatBox } from '@/components/MarketplaceChatBox'
 import { MyMarketplaceListings } from '@/components/MyMarketplaceListings'
 import {
   USE_MOCKS,
+  createDemandeMeuble,
   deleteAnnonceMeuble,
   getAnnonceMeuble,
   listAnnoncesMeubles,
+  listDemandesEnvoyees,
+  listDemandesRecues,
+  listMesAchatsMeubles,
   listMesAnnoncesMeubles,
+  listMesDiscussionsMeubles,
+  listMesVentesMeubles,
   type AnnonceMeuble,
+  type DemandeMeuble,
+  type DiscussionSummary,
+  type PaiementResponse,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useFavorites } from '@/lib/favorites'
 import { furniture, TND, avatar } from '@/lib/data'
 import { GOUVERNORATS_TUNISIE, fromAnnonceMeuble, type MarketplaceItem } from '@/lib/marketplace'
-import { loadTokens } from '@/lib/oidc'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -52,12 +63,13 @@ const mockItems: MarketplaceItem[] = furniture.map((item) => ({
   city: item.city,
   image: item.image,
   seller: item.seller,
+  sellerVerified: true,
   posted: item.posted,
 }))
 
 export function Marketplace() {
   const { toast } = useToast()
-  const { isAuthenticated, session } = useAuth()
+  const { isAuthenticated, session, userId } = useAuth()
   const { favorites, toggleFavorite } = useFavorites()
   const [onlyFavorites, setOnlyFavorites] = useState(false)
   const [myListingsOpen, setMyListingsOpen] = useState(false)
@@ -70,29 +82,60 @@ export function Marketplace() {
   const [cols, setCols] = useState<2 | 3 | 4>(3)
   const [selected, setSelected] = useState<MarketplaceItem | null>(null)
 
-  // Real backend state (when VITE_USE_MOCKS=false)
   const realMode = !USE_MOCKS
   const [realAnnonces, setRealAnnonces] = useState<AnnonceMeuble[]>([])
   const [myAnnonces, setMyAnnonces] = useState<AnnonceMeuble[]>([])
+  const [demandesRecues, setDemandesRecues] = useState<DemandeMeuble[]>([])
+  const [demandesEnvoyees, setDemandesEnvoyees] = useState<DemandeMeuble[]>([])
+  const [discussions, setDiscussions] = useState<DiscussionSummary[]>([])
+  const [achats, setAchats] = useState<PaiementResponse[]>([])
+  const [ventes, setVentes] = useState<PaiementResponse[]>([])
   const [loadingCatalog, setLoadingCatalog] = useState(false)
   const [loadingMine, setLoadingMine] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<AnnonceMeuble | null>(null)
+  const [checkoutAnnonce, setCheckoutAnnonce] = useState<AnnonceMeuble | null>(null)
+  const [showChatInDetail, setShowChatInDetail] = useState(false)
+  const [showOfferInDetail, setShowOfferInDetail] = useState(false)
+  const [demandeMessage, setDemandeMessage] = useState('')
+  const [demandePrix, setDemandePrix] = useState('')
+  const [sendingDemande, setSendingDemande] = useState(false)
 
-  const currentUserSub = loadTokens()?.claims.sub ?? null
+  const currentUserSub = userId
   const isAdminUser = session?.role === 'admin'
 
   const loadRealData = useCallback(async () => {
-    if (!realMode || !isAuthenticated) return
+    if (!realMode || !isAuthenticated || !currentUserSub) {
+      setRealAnnonces([])
+      setMyAnnonces([])
+      setDemandesRecues([])
+      setDemandesEnvoyees([])
+      setDiscussions([])
+      setAchats([])
+      setVentes([])
+      setSelected(null)
+      setMyListingsOpen(false)
+      return
+    }
     setLoadingCatalog(true)
     setLoadingMine(true)
     try {
-      const [all, mine] = await Promise.all([
+      const [all, mine, recues, envoyees, disc, ach, ven] = await Promise.all([
         listAnnoncesMeubles(),
         listMesAnnoncesMeubles(),
+        listDemandesRecues(),
+        listDemandesEnvoyees(),
+        listMesDiscussionsMeubles(),
+        listMesAchatsMeubles(),
+        listMesVentesMeubles(),
       ])
       setRealAnnonces(all)
       setMyAnnonces(mine)
+      setDemandesRecues(recues)
+      setDemandesEnvoyees(envoyees)
+      setDiscussions(disc)
+      setAchats(ach)
+      setVentes(ven)
     } catch (err) {
       toast(
         err instanceof Error ? err.message : 'Impossible de charger les annonces Marketplace',
@@ -102,7 +145,7 @@ export function Marketplace() {
       setLoadingCatalog(false)
       setLoadingMine(false)
     }
-  }, [realMode, isAuthenticated, toast])
+  }, [realMode, isAuthenticated, currentUserSub, toast])
 
   useEffect(() => {
     loadRealData()
@@ -110,9 +153,8 @@ export function Marketplace() {
 
   const sourceItems = useMemo(() => {
     if (!realMode) return mockItems
-    if (!isAuthenticated) return []
     return realAnnonces.map(fromAnnonceMeuble)
-  }, [realMode, isAuthenticated, realAnnonces])
+  }, [realMode, realAnnonces])
 
   const sliderMax = useMemo(() => {
     const highest = sourceItems.reduce((acc, item) => Math.max(acc, item.price), 0)
@@ -146,13 +188,17 @@ export function Marketplace() {
     (query ? 1 : 0)
 
   const openDetail = async (item: MarketplaceItem) => {
+    setDemandeMessage('')
+    setDemandePrix(item.offerType === 'Vente' ? String(item.price) : '')
+    setShowChatInDetail(item.offerType !== 'Vente')
+    setShowOfferInDetail(false)
     setSelected(item)
-    if (realMode && isAuthenticated) {
+    if (realMode) {
       try {
         const fresh = await getAnnonceMeuble(item.id)
         setSelected(fromAnnonceMeuble(fresh))
       } catch {
-        // Keep current item snapshot if refresh fails
+        // Keep snapshot if refresh fails
       }
     }
   }
@@ -176,13 +222,44 @@ export function Marketplace() {
     }
   }
 
+  const handleSendDemande = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selected) return
+    if (!demandeMessage.trim()) {
+      toast('Écrivez un message pour le vendeur.', 'error')
+      return
+    }
+    const prixVal = demandePrix.trim() ? Number(demandePrix.replace(',', '.')) : null
+    if (prixVal !== null && (Number.isNaN(prixVal) || prixVal < 0)) {
+      toast('Le prix proposé doit être positif ou nul.', 'error')
+      return
+    }
+    setSendingDemande(true)
+    try {
+      await createDemandeMeuble(selected.id, {
+        prixPropose: prixVal,
+        message: demandeMessage.trim(),
+      })
+      toast('Demande envoyée au vendeur !', 'success')
+      setShowOfferInDetail(false)
+      setDemandeMessage('')
+      loadRealData()
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Impossible d'envoyer la demande",
+        'error',
+      )
+    } finally {
+      setSendingDemande(false)
+    }
+  }
+
   const canModifySelected =
     Boolean(selected?.raw) &&
     Boolean(currentUserSub) &&
     selected?.vendeurId === currentUserSub
 
-  const canDeleteSelected =
-    Boolean(selected?.raw) && (canModifySelected || isAdminUser)
+  const canDeleteSelected = canModifySelected
 
   return (
     <>
@@ -194,18 +271,25 @@ export function Marketplace() {
               Meuble ton studio, <span className="font-serif italic text-clay-deep">pas ton budget.</span>
             </h1>
           </div>
-          {realMode && isAuthenticated && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null)
-                setFormOpen(true)
-              }}
-              className="btn-primary"
-            >
-              <Plus className="size-4" />
-              Publier un meuble
-            </button>
+          {realMode && (
+            isAuthenticated ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null)
+                  setFormOpen(true)
+                }}
+                className="btn-primary"
+              >
+                <Plus className="size-4" />
+                Publier un meuble
+              </button>
+            ) : (
+              <Link to="/connexion?returnTo=/meubles" className="btn-primary">
+                <LogIn className="size-4" />
+                Se connecter pour publier
+              </Link>
+            )
           )}
         </div>
       </section>
@@ -220,10 +304,10 @@ export function Marketplace() {
               Connecte-toi pour accéder au Marketplace
             </h2>
             <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
-              Les annonces sont chargées depuis ton microservice Spring Boot (Keycloak + PostgreSQL).
-              Connecte-toi avec <code className="rounded bg-cream px-1.5 py-0.5 text-ink">etudiant@tsh.tn</code> /{' '}
-              <code className="rounded bg-cream px-1.5 py-0.5 text-ink">etudiant123</code> pour voir, créer,
-              modifier et supprimer tes annonces.
+              Une fois connecté (ex.{' '}
+              <code className="rounded bg-cream px-1.5 py-0.5 text-ink">etudiant@tsh.tn</code> /{' '}
+              <code className="rounded bg-cream px-1.5 py-0.5 text-ink">etudiant123</code>), tu verras tous
+              les meubles publiés par la communauté et tu pourras acheter, discuter ou publier.
             </p>
             <Link to="/connexion?returnTo=/meubles" className="btn-primary mt-5 inline-flex">
               <LogIn className="size-4" />
@@ -231,364 +315,385 @@ export function Marketplace() {
             </Link>
           </div>
         ) : (
-          <div className="grid gap-8 lg:grid-cols-[17rem_1fr]">
-            <aside className="hidden lg:block">
-              <div className="sticky top-24 rounded-[1.6rem] border border-ink/[0.06] bg-white p-5">
-                <div className="mb-5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <p className="text-[13px] font-semibold">Filtres</p>
-                    {activeCount > 0 && (
-                      <span className="rounded-full bg-clay-soft px-2 py-0.5 text-[10px] font-semibold text-clay-deep">
-                        {activeCount}
+        <div className="grid gap-8 lg:grid-cols-[17rem_1fr]">
+          <aside className="hidden lg:block">
+            <div className="sticky top-24 rounded-[1.6rem] border border-ink/[0.06] bg-white p-5">
+              <div className="mb-5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <p className="text-[13px] font-semibold">Filtres</p>
+                  {activeCount > 0 && (
+                    <span className="rounded-full bg-clay-soft px-2 py-0.5 text-[10px] font-semibold text-clay-deep">
+                      {activeCount}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11.5px] font-medium text-ink-soft">
+                  <strong className="text-ink">{items.length}</strong> disponibles
+                </span>
+              </div>
+
+              <div className="mb-5">
+                <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-ink/[0.08] bg-cream/60 px-3.5 py-2.5 transition hover:border-rust/30 hover:bg-cream">
+                  <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
+                    <Heart className={cn('size-4 transition-colors', onlyFavorites ? 'fill-rust text-rust' : 'text-ink-soft')} />
+                    Mes favoris
+                  </span>
+                  <span className={cn('rounded-full px-2 py-0.5 text-[10.5px] font-bold shadow-xs', onlyFavorites ? 'bg-rust text-white' : 'bg-white text-ink-soft')}>
+                    {favorites.filter((id) => sourceItems.find((f) => f.id === id)).length}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={onlyFavorites}
+                    onChange={(e) => setOnlyFavorites(e.target.checked)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              <label className="field-label">Rechercher</label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-soft" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Canapé, bureau…"
+                  className="field pl-9"
+                />
+              </div>
+
+              <p className="field-label mt-5">Catégorie</p>
+              <div className="flex flex-wrap gap-1.5">
+                {categories.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setCategory(value)}
+                    className={cn('chip', category === value && 'chip-active')}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+
+              <p className="field-label mt-5">État</p>
+              <select value={condition} onChange={(e) => setCondition(e.target.value)} className="field">
+                {['Toutes', 'Neuf', 'Très bon état', 'Bon état'].map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+
+              <p className="field-label mt-5">Gouvernorat</p>
+              <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)} className="field">
+                <option value="Tous">Tous les gouvernorats</option>
+                {GOUVERNORATS_TUNISIE.map((gov) => (
+                  <option key={gov} value={gov}>
+                    {gov}
+                  </option>
+                ))}
+              </select>
+
+              <div className="mt-5 flex items-center justify-between">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-soft">
+                  Budget max
+                </p>
+                <span className="text-[12px] font-semibold text-clay-deep">{TND(effectiveMaxPrice)}</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={sliderMax}
+                step={10}
+                value={effectiveMaxPrice}
+                onChange={(e) => setMaxPrice(Number(e.target.value))}
+                className="mt-2 w-full accent-[#d07a3b]"
+              />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCategory('Tout')
+                  setCondition('Toutes')
+                  setCityFilter('Tous')
+                  setQuery('')
+                  setMaxPrice(null)
+                  setOnlyFavorites(false)
+                }}
+                className="mt-5 w-full rounded-xl border border-ink/10 py-2.5 text-[12px] font-semibold text-ink-soft transition hover:border-ink/25 hover:text-ink"
+              >
+                Réinitialiser les filtres
+              </button>
+            </div>
+          </aside>
+
+          <div>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={() => setMyListingsOpen((v) => !v)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition shadow-sm',
+                      myListingsOpen
+                        ? 'bg-ink text-cream'
+                        : 'border border-ink/10 bg-white text-ink hover:border-ink/25 hover:bg-cream',
+                    )}
+                  >
+                    <User className="size-3.5" />
+                    {myListingsOpen ? 'Retour aux meubles' : 'Mon espace Marketplace'}
+                    {realMode && (
+                      <span className="ml-0.5 rounded-full bg-clay-soft px-1.5 py-0.5 text-[10px] font-bold text-clay-deep">
+                        {myAnnonces.length}
                       </span>
                     )}
-                  </div>
-                  <span className="text-[11.5px] font-medium text-ink-soft">
-                    <strong className="text-ink">{items.length}</strong> disponibles
-                  </span>
-                </div>
+                  </button>
+                )}
+                {realMode && isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(null)
+                      setFormOpen(true)
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-clay px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:bg-clay-deep lg:hidden"
+                  >
+                    <Plus className="size-3.5" />
+                    Publier
+                  </button>
+                )}
+              </div>
 
-                {/* Favoris filter toggle directly in sidebar */}
-                <div className="mb-5">
-                  <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-ink/[0.08] bg-cream/60 px-3.5 py-2.5 transition hover:border-rust/30 hover:bg-cream">
-                    <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
-                      <Heart className={cn('size-4 transition-colors', onlyFavorites ? 'fill-rust text-rust' : 'text-ink-soft')} />
-                      Mes favoris
+              {!myListingsOpen && (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="hidden items-center gap-1 rounded-full border border-ink/10 bg-white p-1 sm:flex">
+                    <span className="pl-2.5 pr-1 text-[10px] font-semibold uppercase tracking-wider text-ink-soft">
+                      Colonnes :
                     </span>
-                    <span className={cn('rounded-full px-2 py-0.5 text-[10.5px] font-bold shadow-xs', onlyFavorites ? 'bg-rust text-white' : 'bg-white text-ink-soft')}>
-                      {favorites.filter((id) => sourceItems.find((f) => f.id === id)).length}
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={onlyFavorites}
-                      onChange={(e) => setOnlyFavorites(e.target.checked)}
-                      className="sr-only"
-                    />
+                    {([2, 3, 4] as const).map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setCols(n)}
+                        className={cn(
+                          'flex size-7 items-center justify-center rounded-full text-[11.5px] font-bold transition-colors',
+                          cols === n ? 'bg-ink text-cream shadow-sm' : 'text-ink-soft hover:bg-cream hover:text-ink',
+                        )}
+                        title={`${n} cartes par ligne`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+
+                  <label className="flex items-center gap-2 text-[12.5px] text-ink-soft">
+                    Trier par
+                    <select
+                      value={sort}
+                      onChange={(e) => setSort(e.target.value)}
+                      className="rounded-xl border border-ink/10 bg-white px-2.5 py-1.5 text-[12.5px] font-semibold text-ink focus:border-clay focus:outline-none"
+                    >
+                      {['Pertinence', 'Prix croissant', 'Prix décroissant'].map((value) => (
+                        <option key={value}>{value}</option>
+                      ))}
+                    </select>
                   </label>
                 </div>
+              )}
+            </div>
 
-                <label className="field-label">Rechercher</label>
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-soft" />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Canapé, bureau…"
-                    className="field pl-9"
-                  />
-                </div>
-
-                <p className="field-label mt-5">Catégorie</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {categories.map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setCategory(value)}
-                      className={cn('chip', category === value && 'chip-active')}
-                    >
-                      {value}
-                    </button>
-                  ))}
-                </div>
-
-                <p className="field-label mt-5">État</p>
-                <select value={condition} onChange={(e) => setCondition(e.target.value)} className="field">
-                  {['Toutes', 'Neuf', 'Très bon état', 'Bon état'].map((value) => (
-                    <option key={value}>{value}</option>
-                  ))}
-                </select>
-
-                <p className="field-label mt-5">Gouvernorat</p>
-                <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)} className="field">
-                  <option value="Tous">Tous les gouvernorats</option>
-                  {GOUVERNORATS_TUNISIE.map((gov) => (
-                    <option key={gov} value={gov}>
-                      {gov}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="mt-5 flex items-center justify-between">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-soft">
-                    Budget max
-                  </p>
-                  <span className="text-[12px] font-semibold text-clay-deep">{TND(effectiveMaxPrice)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={sliderMax}
-                  step={10}
-                  value={effectiveMaxPrice}
-                  onChange={(e) => setMaxPrice(Number(e.target.value))}
-                  className="mt-2 w-full accent-[#d07a3b]"
-                />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCategory('Tout')
-                    setCondition('Toutes')
-                    setCityFilter('Tous')
-                    setQuery('')
-                    setMaxPrice(null)
-                    setOnlyFavorites(false)
+            {myListingsOpen ? (
+              realMode ? (
+                <MyMarketplaceListings
+                  items={myAnnonces}
+                  demandesRecues={demandesRecues}
+                  demandesEnvoyees={demandesEnvoyees}
+                  discussions={discussions}
+                  achats={achats}
+                  ventes={ventes}
+                  currentUserId={currentUserSub}
+                  loading={loadingMine}
+                  onCreate={() => {
+                    setEditing(null)
+                    setFormOpen(true)
                   }}
-                  className="mt-5 w-full rounded-xl border border-ink/10 py-2.5 text-[12px] font-semibold text-ink-soft transition hover:border-ink/25 hover:text-ink"
-                >
-                  Réinitialiser les filtres
-                </button>
+                  onEdit={(annonce) => {
+                    setEditing(annonce)
+                    setFormOpen(true)
+                  }}
+                  onInspect={(annonce) => openDetail(fromAnnonceMeuble(annonce))}
+                  onChanged={() => loadRealData()}
+                />
+              ) : (
+                <MyListingsInline category="meubles" />
+              )
+            ) : loadingCatalog ? (
+              <div className="flex items-center justify-center gap-2 rounded-[1.5rem] border border-ink/[0.06] bg-white py-20 text-[13px] text-ink-soft">
+                <Loader2 className="size-4 animate-spin" />
+                Chargement des annonces...
               </div>
-            </aside>
-
-            <div>
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                {/* Left side: Mes annonces */}
-                <div className="flex flex-wrap items-center gap-3">
-                  {isAuthenticated && (
-                    <button
-                      type="button"
-                      onClick={() => setMyListingsOpen((v) => !v)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition shadow-sm',
-                        myListingsOpen
-                          ? 'bg-ink text-cream'
-                          : 'border border-ink/10 bg-white text-ink hover:border-ink/25 hover:bg-cream',
-                      )}
-                    >
-                      <User className="size-3.5" />
-                      {myListingsOpen ? 'Retour aux meubles' : 'Mes annonces'}
-                      {realMode && (
-                        <span className="ml-0.5 rounded-full bg-clay-soft px-1.5 py-0.5 text-[10px] font-bold text-clay-deep">
-                          {myAnnonces.length}
-                        </span>
-                      )}
-                    </button>
-                  )}
-                  {realMode && isAuthenticated && (
+            ) : items.length === 0 ? (
+              <EmptyState
+                icon={<Package className="size-6" />}
+                title={
+                  sourceItems.length === 0
+                    ? 'Aucune annonce publiée pour le moment'
+                    : 'Rien dans cette catégorie'
+                }
+                description={
+                  sourceItems.length === 0
+                    ? 'Publie ta première annonce de meuble pour la voir apparaître ici.'
+                    : 'Élargis ton budget ou retire un filtre. De nouveaux objets sont publiés chaque jour.'
+                }
+                action={
+                  sourceItems.length === 0 && realMode && isAuthenticated ? (
                     <button
                       type="button"
                       onClick={() => {
                         setEditing(null)
                         setFormOpen(true)
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-clay px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:bg-clay-deep lg:hidden"
+                      className="btn-ink btn-sm"
                     >
                       <Plus className="size-3.5" />
-                      Publier
+                      Publier une annonce
                     </button>
-                  )}
-                </div>
-
-                {/* Right side: Colonnes & Sort */}
-                {!myListingsOpen && (
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <div className="hidden items-center gap-1 rounded-full border border-ink/10 bg-white p-1 sm:flex">
-                      <span className="pl-2.5 pr-1 text-[10px] font-semibold uppercase tracking-wider text-ink-soft">
-                        Colonnes :
-                      </span>
-                      {([2, 3, 4] as const).map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => setCols(n)}
-                          className={cn(
-                            'flex size-7 items-center justify-center rounded-full text-[11.5px] font-bold transition-colors',
-                            cols === n ? 'bg-ink text-cream shadow-sm' : 'text-ink-soft hover:bg-cream hover:text-ink',
-                          )}
-                          title={`${n} cartes par ligne`}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-
-                    <label className="flex items-center gap-2 text-[12.5px] text-ink-soft">
-                      Trier par
-                      <select
-                        value={sort}
-                        onChange={(e) => setSort(e.target.value)}
-                        className="rounded-xl border border-ink/10 bg-white px-2.5 py-1.5 text-[12.5px] font-semibold text-ink focus:border-clay focus:outline-none"
-                      >
-                        {['Pertinence', 'Prix croissant', 'Prix décroissant'].map((value) => (
-                          <option key={value}>{value}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                )}
-              </div>
-
-              {myListingsOpen ? (
-                realMode ? (
-                  <MyMarketplaceListings
-                    items={myAnnonces}
-                    loading={loadingMine}
-                    onCreate={() => {
-                      setEditing(null)
-                      setFormOpen(true)
-                    }}
-                    onEdit={(annonce) => {
-                      setEditing(annonce)
-                      setFormOpen(true)
-                    }}
-                    onInspect={(annonce) => openDetail(fromAnnonceMeuble(annonce))}
-                    onDeleted={() => loadRealData()}
-                  />
-                ) : (
-                  <MyListingsInline category="meubles" />
-                )
-              ) : loadingCatalog ? (
-                <div className="flex items-center justify-center gap-2 rounded-[1.5rem] border border-ink/[0.06] bg-white py-20 text-[13px] text-ink-soft">
-                  <Loader2 className="size-4 animate-spin" />
-                  Chargement des annonces...
-                </div>
-              ) : items.length === 0 ? (
-                <EmptyState
-                  icon={<Package className="size-6" />}
-                  title={
-                    sourceItems.length === 0
-                      ? 'Aucune annonce publiée pour le moment'
-                      : 'Rien dans cette catégorie'
-                  }
-                  description={
-                    sourceItems.length === 0
-                      ? 'Publie ta première annonce de meuble pour la voir apparaître ici.'
-                      : 'Élargis ton budget ou retire un filtre. De nouveaux objets sont publiés chaque jour.'
-                  }
-                  action={
-                    sourceItems.length === 0 && realMode ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditing(null)
-                          setFormOpen(true)
-                        }}
-                        className="btn-ink btn-sm"
-                      >
-                        <Plus className="size-3.5" />
-                        Publier une annonce
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCategory('Tout')
-                          setCondition('Toutes')
-                          setQuery('')
-                          setMaxPrice(null)
-                          setOnlyFavorites(false)
-                        }}
-                        className="btn-ink btn-sm"
-                      >
-                        Réinitialiser
-                      </button>
-                    )
-                  }
-                />
-              ) : (
-                <div
-                  className={cn(
-                    'grid gap-4',
-                    cols === 2 && 'grid-cols-2',
-                    cols === 3 && 'grid-cols-2 lg:grid-cols-3',
-                    cols === 4 && 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4',
-                  )}
-                >
-                  {items.map((item) => (
-                    <article
-                      key={item.id}
-                      className="group overflow-hidden rounded-[1.5rem] border border-ink/[0.06] bg-white transition-all duration-500 hover:-translate-y-1 hover:shadow-lift"
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategory('Tout')
+                        setCondition('Toutes')
+                        setCityFilter('Tous')
+                        setQuery('')
+                        setMaxPrice(null)
+                        setOnlyFavorites(false)
+                      }}
+                      className="btn-ink btn-sm"
                     >
-                      <div className="relative p-2">
-                        <button type="button" onClick={() => openDetail(item)} className="block w-full">
-                          <Photo
-                            src={item.image}
-                            alt={item.title}
-                            rounded="rounded-[1.15rem]"
-                            className="aspect-[4/3.3]"
-                            imgClassName="group-hover:scale-[1.04]"
-                          />
-                        </button>
+                      Réinitialiser
+                    </button>
+                  )
+                }
+              />
+            ) : (
+              <div
+                className={cn(
+                  'grid gap-4',
+                  cols === 2 && 'grid-cols-2',
+                  cols === 3 && 'grid-cols-2 lg:grid-cols-3',
+                  cols === 4 && 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4',
+                )}
+              >
+                {items.map((item) => (
+                  <article
+                    key={item.id}
+                    className="group overflow-hidden rounded-[1.5rem] border border-ink/[0.06] bg-white transition-all duration-500 hover:-translate-y-1 hover:shadow-lift"
+                  >
+                    <div className="relative p-2">
+                      <button type="button" onClick={() => openDetail(item)} className="block w-full">
+                        <Photo
+                          src={item.image}
+                          alt={item.title}
+                          rounded="rounded-[1.15rem]"
+                          className="aspect-[4/3.3]"
+                          imgClassName="group-hover:scale-[1.04]"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleFavorite(item.id)}
+                        aria-label="Ajouter aux favoris"
+                        className={cn(
+                          'absolute right-4 top-4 grid size-8 place-items-center rounded-full border backdrop-blur transition',
+                          favorites.includes(item.id)
+                            ? 'border-clay bg-clay text-ink'
+                            : 'border-white/50 bg-white/85 text-ink hover:bg-white',
+                        )}
+                      >
+                        <Heart className={cn('size-3.5', favorites.includes(item.id) && 'fill-ink')} />
+                      </button>
+                      <span className="absolute bottom-4 left-4 rounded-full bg-ink/90 px-2 py-1 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-cream">
+                        {item.condition}
+                      </span>
+                    </div>
+                    <div className="px-3.5 pb-4 pt-1">
+                      <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-ink-soft">
+                        {item.category} · {item.offerType} · {item.city}
+                      </p>
+                      <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] text-[13.5px] font-semibold leading-snug">
+                        {item.title}
+                      </h3>
+                      <div className="mt-2 flex items-baseline">
+                        <p className="text-[17px] font-semibold tracking-[-0.03em] text-clay-deep">
+                          {item.offerType === 'Don'
+                            ? 'Gratuit'
+                            : item.offerType === 'Échange'
+                              ? 'Échange'
+                              : TND(item.price)}
+                        </p>
+                      </div>
+                      {item.echangeContre && (
+                        <p className="mt-1 truncate text-[11px] font-medium text-ink-soft">
+                          Contre : <span className="text-ink">{item.echangeContre}</span>
+                        </p>
+                      )}
+                      <div className="mt-3 flex items-center justify-between border-t border-ink/[0.07] pt-3">
+                        <span className="inline-flex items-center gap-1 text-[10.5px] text-ink-soft">
+                          {item.sellerVerified && <BadgeCheck className="size-3 text-sage" />}
+                          {item.seller}
+                        </span>
                         <button
                           type="button"
-                          onClick={() => toggleFavorite(item.id)}
-                          aria-label="Ajouter aux favoris"
-                          className={cn(
-                            'absolute right-4 top-4 grid size-8 place-items-center rounded-full border backdrop-blur transition',
-                            favorites.includes(item.id)
-                              ? 'border-clay bg-clay text-ink'
-                              : 'border-white/50 bg-white/85 text-ink hover:bg-white',
-                          )}
+                          onClick={() => openDetail(item)}
+                          className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-ink transition hover:text-clay-deep"
                         >
-                          <Heart className={cn('size-3.5', favorites.includes(item.id) && 'fill-ink')} />
+                          Détail
+                          <ArrowUpRight className="size-3" />
                         </button>
-                        <span className="absolute bottom-4 left-4 rounded-full bg-ink/90 px-2 py-1 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-cream">
-                          {item.condition}
-                        </span>
                       </div>
-                      <div className="px-3.5 pb-4 pt-1">
-                        <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-ink-soft">
-                          {item.category} · {item.offerType} · {item.city}
-                        </p>
-                        <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] text-[13.5px] font-semibold leading-snug">
-                          {item.title}
-                        </h3>
-                        <div className="mt-2 flex items-baseline">
-                          <p className="text-[17px] font-semibold tracking-[-0.03em] text-clay-deep">
-                            {item.offerType === 'Don'
-                              ? 'Gratuit'
-                              : item.offerType === 'Échange'
-                                ? 'Échange'
-                                : TND(item.price)}
-                          </p>
-                        </div>
-                        {item.echangeContre && (
-                          <p className="mt-1 truncate text-[11px] font-medium text-ink-soft">
-                            Contre : <span className="text-ink">{item.echangeContre}</span>
-                          </p>
-                        )}
-                        <div className="mt-3 flex items-center justify-between border-t border-ink/[0.07] pt-3">
-                          <span className="inline-flex items-center gap-1 text-[10.5px] text-ink-soft">
-                            <BadgeCheck className="size-3 text-sage" />
-                            {item.seller}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => openDetail(item)}
-                            className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-ink transition hover:text-clay-deep"
-                          >
-                            Détail
-                            <ArrowUpRight className="size-3" />
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
+        </div>
         )}
       </section>
 
       <Modal open={Boolean(selected)} onClose={() => setSelected(null)} title={selected?.title ?? ''} size="lg">
         {selected && (
-          <div className="grid gap-5 sm:grid-cols-[1.05fr_0.95fr]">
+          <div className="grid gap-5 sm:grid-cols-[0.95fr_1.05fr]">
             <div>
               <Photo src={selected.image} alt={selected.title} className="aspect-[4/3]" rounded="rounded-[1.2rem]" />
-              <div className="mt-2 grid grid-cols-3 gap-2">
-                {[selected.image, selected.image, selected.image].map((src, i) => (
-                  <Photo key={i} src={src} alt="" className="aspect-square" rounded="rounded-[0.8rem]" />
-                ))}
+              <div className="mt-3 rounded-xl bg-white p-3">
+                <div className="flex items-center gap-2.5">
+                  <img src={avatar(13)} alt="" className="size-9 rounded-full object-cover" />
+                  <div>
+                    <p className="text-[12.5px] font-semibold">{selected.seller}</p>
+                    <p className="inline-flex items-center gap-1 text-[10.5px] text-sage">
+                      {selected.sellerVerified ? (
+                        <>
+                          <BadgeCheck className="size-3" /> Profil vérifié (User)
+                        </>
+                      ) : (
+                        <span className="text-ink-soft">Compte étudiant TSH</span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 flex items-center gap-1 text-[11px] text-ink-soft">
+                <MapPin className="size-3.5 text-clay" />
+                {selected.city} · publié le {new Date(selected.posted).toLocaleDateString('fr-FR')}
               </div>
             </div>
-            <div>
+
+            <div className="space-y-3">
               <span className="rounded-full bg-cream px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-soft">
                 {selected.condition} · {selected.category} · {selected.offerType}
               </span>
-              <p className="mt-4 text-[30px] font-semibold leading-none tracking-[-0.05em] text-clay-deep">
+              <p className="text-[28px] font-semibold leading-none tracking-[-0.05em] text-clay-deep">
                 {selected.offerType === 'Don'
                   ? 'Gratuit (Don)'
                   : selected.offerType === 'Échange'
@@ -598,33 +703,33 @@ export function Marketplace() {
                     : TND(selected.price)}
               </p>
               {selected.echangeContre && (
-                <div className="mt-3 rounded-xl bg-clay-soft/60 px-3.5 py-2.5 text-[12.5px] text-ink">
+                <div className="rounded-xl bg-clay-soft/60 px-3.5 py-2 text-[12px] text-ink">
                   <span className="font-semibold text-clay-deep">Souhaité en échange : </span>
                   {selected.echangeContre}
                 </div>
               )}
-              <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">
+              <p className="text-[12.5px] leading-relaxed text-ink-soft">
                 {selected.description ||
                   `Objet en ${selected.condition.toLowerCase()}, disponible immédiatement à ${selected.city}.`}
               </p>
-              <div className="mt-4 rounded-xl bg-white p-3">
-                <div className="flex items-center gap-2.5">
-                  <img src={avatar(13)} alt="" className="size-9 rounded-full object-cover" />
-                  <div>
-                    <p className="text-[12.5px] font-semibold">{selected.seller}</p>
-                    <p className="inline-flex items-center gap-1 text-[10.5px] text-sage">
-                      <BadgeCheck className="size-3" /> Profil vérifié
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div className="mt-4 flex items-center gap-1 text-[11px] text-ink-soft">
-                <MapPin className="size-3.5 text-clay" />
-                {selected.city} · publié le {new Date(selected.posted).toLocaleDateString('fr-FR')}
-              </div>
 
-              {canModifySelected || canDeleteSelected ? (
-                <div className="mt-5 flex flex-wrap gap-2">
+              {realMode && !isAuthenticated ? (
+                <div className="rounded-2xl border border-ink/[0.08] bg-white p-4 text-center">
+                  <p className="text-[12px] text-ink-soft">
+                    {selected.offerType === 'Vente'
+                      ? 'Connectez-vous pour acheter ce meuble ou discuter avec le vendeur.'
+                      : 'Connectez-vous pour démarrer une discussion avec le vendeur.'}
+                  </p>
+                  <Link
+                    to="/connexion?returnTo=/meubles"
+                    className="btn-primary mt-3 inline-flex w-full justify-center"
+                  >
+                    <LogIn className="size-4" />
+                    Se connecter
+                  </Link>
+                </div>
+              ) : canModifySelected || canDeleteSelected ? (
+                <div className="flex flex-wrap gap-2 pt-2">
                   {canModifySelected && selected.raw && (
                     <button
                       type="button"
@@ -651,6 +756,95 @@ export function Marketplace() {
                     </button>
                   )}
                 </div>
+              ) : realMode && selected.raw ? (
+                <div className="space-y-3 pt-1">
+                  {selected.raw.typeOffre === 'VENTE' && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const raw = selected.raw!
+                          setSelected(null)
+                          setCheckoutAnnonce(raw)
+                        }}
+                        className="btn-primary flex-1"
+                      >
+                        <CreditCard className="size-4" />
+                        Acheter maintenant ({TND(selected.price)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowChatInDetail((v) => !v)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-ink transition hover:border-ink/30"
+                      >
+                        <MessageCircle className="size-4" />
+                        Discuter
+                      </button>
+                    </div>
+                  )}
+
+                  {showChatInDetail && (
+                    <MarketplaceChatBox
+                      annonceId={selected.id}
+                      annonceTitre={selected.title}
+                      interlocuteurNom={selected.seller}
+                      currentUserId={currentUserSub}
+                      placeholder={
+                        selected.raw.typeOffre === 'ECHANGE'
+                          ? 'Propose ton objet en échange et tes disponibilités...'
+                          : selected.raw.typeOffre === 'DON'
+                            ? 'Demande quand venir récupérer ce meuble...'
+                            : `Poser une question à ${selected.seller}...`
+                      }
+                      onMessageSent={loadRealData}
+                    />
+                  )}
+
+                  <div className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => setShowOfferInDetail((v) => !v)}
+                      className="text-[11px] font-semibold text-clay-deep hover:underline"
+                    >
+                      {showOfferInDetail
+                        ? 'Masquer la demande formelle'
+                        : 'Ou envoyer une demande formelle (réservation / offre)'}
+                    </button>
+                  </div>
+
+                  {showOfferInDetail && (
+                    <form onSubmit={handleSendDemande} className="space-y-2 rounded-2xl border border-ink/[0.08] bg-white p-3">
+                      {selected.offerType === 'VENTE' && (
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={demandePrix}
+                          onChange={(e) => setDemandePrix(e.target.value)}
+                          placeholder="Prix proposé (DT, optionnel)"
+                          className="field"
+                        />
+                      )}
+                      <textarea
+                        rows={2}
+                        maxLength={1000}
+                        required
+                        value={demandeMessage}
+                        onChange={(e) => setDemandeMessage(e.target.value)}
+                        placeholder="Votre message de demande / réservation..."
+                        className="field resize-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={sendingDemande}
+                        className="btn-ink btn-sm w-full justify-center"
+                      >
+                        {sendingDemande && <Loader2 className="size-3.5 animate-spin" />}
+                        Envoyer la demande
+                      </button>
+                    </form>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"
@@ -658,15 +852,15 @@ export function Marketplace() {
                     toast('Message envoyé au vendeur', 'success')
                     setSelected(null)
                   }}
-                  className="btn-primary mt-5 w-full"
+                  className="btn-primary w-full"
                 >
                   <MessageCircle className="size-4" />
                   Contacter le vendeur
                 </button>
               )}
 
-              <p className="mt-3 text-[10.5px] leading-relaxed text-ink-soft">
-                Ne paie jamais avant d’avoir vu l’objet. Signale toute demande d’acompte hors
+              <p className="text-[10.5px] leading-relaxed text-ink-soft">
+                Ne paie jamais avant d’avoir vérifié l’objet. Signale toute demande suspecte hors
                 plateforme.
               </p>
             </div>
@@ -682,6 +876,13 @@ export function Marketplace() {
           setEditing(null)
         }}
         onSaved={handleSaved}
+      />
+
+      <MarketplaceCheckoutModal
+        open={Boolean(checkoutAnnonce)}
+        annonce={checkoutAnnonce}
+        onClose={() => setCheckoutAnnonce(null)}
+        onPaid={() => loadRealData()}
       />
     </>
   )

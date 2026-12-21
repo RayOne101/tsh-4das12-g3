@@ -12,14 +12,16 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import tn.esprit.tsh.marketplace.controller.JwtUtils;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Keycloak place les roles dans "realm_access.roles" (pas dans "scope").
- * Le converter ci-dessous les expose en authorities Spring : hasRole("ADMIN")
- * fonctionne alors sans configuration supplementaire.
+ * Toutes les routes metier exigent un utilisateur connecte ; le catalogue est visible
+ * par tous les utilisateurs authentifies.
  */
 @Configuration
 @EnableWebSecurity
@@ -33,7 +35,8 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/**").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(jwt -> jwt
@@ -50,7 +53,11 @@ public class SecurityConfig {
                 return List.of();
             }
             return roles.stream()
-                    .<GrantedAuthority>map(role -> new SimpleGrantedAuthority(String.valueOf(role)))
+                    .filter(Objects::nonNull)
+                    .map(String::valueOf)
+                    .map(JwtUtils::toGrantedAuthority)
+                    .filter(Objects::nonNull)
+                    .map(a -> (GrantedAuthority) new SimpleGrantedAuthority(a))
                     .toList();
         });
         return converter;

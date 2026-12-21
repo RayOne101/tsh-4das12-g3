@@ -13,9 +13,11 @@ public class MinioConfig {
     public MinioClient minioClient(@Value("${minio.url:http://localhost:9000}") String url,
                                    @Value("${minio.access-key:minioadmin}") String accessKey,
                                    @Value("${minio.secret-key:minioadmin}") String secretKey) {
-        return MinioClient.builder()
+        MinioClient client = MinioClient.builder()
                 .endpoint(url)
                 .credentials(accessKey, secretKey)
                 .build();
+        client.setTimeout(10_000, 30_000, 30_000);
+        return client;
     }
 }

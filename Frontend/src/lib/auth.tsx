@@ -15,6 +15,7 @@ import {
 } from './oidc'
 
 export interface Session {
+  subject?: string
   role: Role
   name: string
   email: string
@@ -90,6 +91,7 @@ function sessionFromTokens(tokens: Tokens): Session {
     'Utilisateur TSH'
 
   return {
+    subject: claims.sub,
     role: isAdmin(tokens) ? 'admin' : 'student',
     name,
     email: claims.email ?? claims.preferred_username ?? '',

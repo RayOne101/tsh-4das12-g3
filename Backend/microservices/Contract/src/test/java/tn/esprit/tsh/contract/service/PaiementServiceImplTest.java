@@ -65,19 +65,20 @@ class PaiementServiceImplTest {
                 pdfGeneratorService,
                 documentStorageService,
                 eventProducer,
-                "secret-test"
+                "secret-test", PaiementServiceImpl.Mode.WEBHOOK, null
         );
     }
 
     @Test
     void initierPaiementByTenantCreatesPendingPayment() {
         ContratBail contrat = ContratBail.builder()
+                .depotGarantie(new BigDecimal("620.000"))
                 .id(contratId)
                 .locataireId(locataireId)
                 .proprietaireId(proprietaireId)
                 .statut(StatutContrat.ACTIF)
                 .build();
-        when(contratRepository.findById(contratId)).thenReturn(Optional.of(contrat));
+        when(contratRepository.findForPaymentById(contratId)).thenReturn(Optional.of(contrat));
         when(paiementRepository.findByReferenceTransaction("TX-1")).thenReturn(Optional.empty());
         when(paiementRepository.save(any(Paiement.class))).thenAnswer(inv -> {
             Paiement p = inv.getArgument(0);
@@ -105,13 +106,31 @@ class PaiementServiceImplTest {
                 .proprietaireId(proprietaireId)
                 .statut(StatutContrat.ACTIF)
                 .build();
-        when(contratRepository.findById(contratId)).thenReturn(Optional.of(contrat));
+        when(contratRepository.findForPaymentById(contratId)).thenReturn(Optional.of(contrat));
 
         assertThatThrownBy(() -> paiementService.initierPaiement(
                 new PaiementInitRequest(contratId, TypePaiement.LOYER, new BigDecimal("620.000"), null),
                 proprietaireId,
                 false
         )).isInstanceOf(ForbiddenOperationException.class);
+    }
+
+    @Test
+    void simulationReserveeAuPayeurEtAuModeDeCreation() {
+        var simulation = new PaiementServiceImpl(paiementRepository, contratRepository, recuRepository,
+                pdfGeneratorService, documentStorageService, eventProducer, "", PaiementServiceImpl.Mode.SIMULATION, null);
+        UUID id = UUID.randomUUID();
+        Paiement paiement = Paiement.builder().id(id).payeurId(locataireId)
+                .statut(StatutPaiement.EN_ATTENTE).modePaiement("SIMULATION").build();
+        when(paiementRepository.findForUpdateById(id)).thenReturn(Optional.of(paiement));
+        assertThatThrownBy(() -> simulation.simuler(id, proprietaireId, StatutPaiement.VALIDE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        assertThatThrownBy(() -> paiementService.simuler(id, locataireId, StatutPaiement.VALIDE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        paiement.setModePaiement("KONNECT");
+        assertThatThrownBy(() -> simulation.simuler(id, locataireId, StatutPaiement.VALIDE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        verify(paiementRepository, never()).save(any());
     }
 
     @Test

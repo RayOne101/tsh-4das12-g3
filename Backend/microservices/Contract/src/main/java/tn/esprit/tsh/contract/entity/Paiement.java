@@ -39,6 +39,16 @@ public class Paiement {
     @Column(unique = true, length = 120)
     private String referenceTransaction;
 
+    // Les lignes antérieures utilisent le webhook partagé (mode null).
+    @Column(length = 24)
+    private String modePaiement;
+
+    @Column(unique = true)
+    private String referencePrestataire;
+
+    @Column(length = 1024)
+    private String urlPaiement;
+
     @Column(nullable = false)
     private LocalDateTime datePaiement;
 

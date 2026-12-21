@@ -55,7 +55,10 @@ public class PdfGeneratorService {
                 "Date paiement : " + DATETIME_FMT.format(paiement.getDatePaiement()),
                 "Statut : " + paiement.getStatut()
         );
-        return renderPdf("RECU DE PAIEMENT - TSH", lignes);
+        String titre = paiement.getModePaiement() == null
+                ? "RECU DE PAIEMENT - TSH"
+                : "RECU DE TEST - AUCUN DEBIT REEL";
+        return renderPdf(titre, lignes);
     }
 
     private byte[] renderPdf(String titre, List<String> lignes) {

@@ -67,7 +67,7 @@ public class ContratController {
     @PostMapping("/{id}/generer-pdf")
     @Operation(summary = "Generer et archiver le contrat de bail PDF sur MinIO")
     @ApiResponse(responseCode = "200", description = "PDF genere et archive")
-    @ApiResponse(responseCode = "fro", description = "Contrat introuvable")
+    @ApiResponse(responseCode = "404", description = "Contrat introuvable")
     public ResponseEntity<ContratResponse> genererPdf(@AuthenticationPrincipal Jwt jwt,
                                                       @PathVariable UUID id) {
         return ResponseEntity.ok(contratService.genererEtArchiverPdf(

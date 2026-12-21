@@ -35,7 +35,7 @@ public class GatewayApplication {
 
                 // Microservice Contract (Contrats de bail, generation PDF, paiements)
                 .route("contract-service", r -> r
-                        .path("/api/contrats/**", "/api/contracts/**")
+                        .path("/api/contrats/**", "/api/contracts/**", "/api/paiements/**")
                         .uri("lb://CONTRACT"))
 
                 // Microservice Communication (Messagerie instantanee, notifications)

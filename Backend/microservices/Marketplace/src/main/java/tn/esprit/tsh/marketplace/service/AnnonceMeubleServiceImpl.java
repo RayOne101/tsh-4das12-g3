@@ -82,11 +82,19 @@ public class AnnonceMeubleServiceImpl implements IAnnonceMeubleService {
         enrichirDepuisUser(annonce);
         appliquer(annonce, dto);
         AnnonceMeuble saved = repository.save(annonce);
-        String photoUrl = mediaStorageService.uploadPhoto(saved.getId(), fichier);
-        saved.setPhotoUrl(photoUrl);
-        AnnonceMeuble updated = repository.save(saved);
-        publier("ANNONCE_CREEE", updated);
-        return AnnonceMapper.toResponse(updated);
+        try {
+            String photoUrl = mediaStorageService.uploadPhoto(saved.getId(), fichier);
+            saved.setPhotoUrl(photoUrl);
+            AnnonceMeuble updated = repository.save(saved);
+            publier("ANNONCE_CREEE", updated);
+            return AnnonceMapper.toResponse(updated);
+        } catch (ResponseStatusException e) {
+            // La transaction est annulee: aucune annonce orpheline ne sera conservee.
+            throw e;
+        } catch (RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Echec de l'envoi de la photo vers le stockage : annonce non publiee. Reessayez.", e);
+        }
     }
 
     @Override

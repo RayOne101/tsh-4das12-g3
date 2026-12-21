@@ -43,7 +43,28 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, authenti
   const token = authenticated ? currentAccessToken() : null
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers })
+  const controller = new AbortController()
+  const timeoutMs = 30000
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
+  const onAbort = () => controller.abort()
+  if (init.signal) {
+    if (init.signal.aborted) controller.abort()
+    else init.signal.addEventListener('abort', onAbort, { once: true })
+  }
+
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...init, headers, signal: controller.signal })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError("La requête a expiré. Vérifiez votre connexion ou le serveur, puis réessayez.")
+    }
+    throw err
+  } finally {
+    window.clearTimeout(timeoutId)
+    if (init.signal) init.signal.removeEventListener('abort', onAbort)
+  }
+
   if (!response.ok) {
     if (response.status === 401 && token && token === currentAccessToken()) {
       // Jeton expiré ou non valide : réinitialise la session et redirige vers la page d'expiration

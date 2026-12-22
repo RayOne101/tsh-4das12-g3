@@ -85,14 +85,13 @@ public class ContratServiceImpl implements IContratService {
             throw new ConflictException("Impossible de regenerer le PDF d'un contrat resilie ou cloture");
         }
 
+        // La transaction annule l'activation si la génération ou l'archivage échoue.
+        contrat.setStatut(StatutContrat.ACTIF);
         byte[] pdfBytes = pdfGeneratorService.genererContratPdf(contrat);
         String objectKey = "contrats/" + contrat.getId() + "/bail.pdf";
         String urlPdf = documentStorageService.uploadPdf(objectKey, pdfBytes);
 
         contrat.setUrlPdfMinio(urlPdf);
-        if (contrat.getStatut() == StatutContrat.BROUILLON) {
-            contrat.setStatut(StatutContrat.ACTIF);
-        }
         ContratBail saved = contratRepository.save(contrat);
         eventProducer.publierEvenement("CONTRACT_PDF_GENERATED", saved.getId(), saved.getLocataireId());
         return ContratResponse.from(saved);

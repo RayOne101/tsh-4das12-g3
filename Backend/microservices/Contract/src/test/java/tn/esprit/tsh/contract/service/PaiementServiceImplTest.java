@@ -65,19 +65,20 @@ class PaiementServiceImplTest {
                 pdfGeneratorService,
                 documentStorageService,
                 eventProducer,
-                "secret-test"
+                "secret-test", PaiementServiceImpl.Mode.WEBHOOK, null, null
         );
     }
 
     @Test
     void initierPaiementByTenantCreatesPendingPayment() {
         ContratBail contrat = ContratBail.builder()
+                .depotGarantie(new BigDecimal("620.000"))
                 .id(contratId)
                 .locataireId(locataireId)
                 .proprietaireId(proprietaireId)
                 .statut(StatutContrat.ACTIF)
                 .build();
-        when(contratRepository.findById(contratId)).thenReturn(Optional.of(contrat));
+        when(contratRepository.findForPaymentById(contratId)).thenReturn(Optional.of(contrat));
         when(paiementRepository.findByReferenceTransaction("TX-1")).thenReturn(Optional.empty());
         when(paiementRepository.save(any(Paiement.class))).thenAnswer(inv -> {
             Paiement p = inv.getArgument(0);
@@ -105,13 +106,73 @@ class PaiementServiceImplTest {
                 .proprietaireId(proprietaireId)
                 .statut(StatutContrat.ACTIF)
                 .build();
-        when(contratRepository.findById(contratId)).thenReturn(Optional.of(contrat));
+        when(contratRepository.findForPaymentById(contratId)).thenReturn(Optional.of(contrat));
 
         assertThatThrownBy(() -> paiementService.initierPaiement(
                 new PaiementInitRequest(contratId, TypePaiement.LOYER, new BigDecimal("620.000"), null),
                 proprietaireId,
                 false
         )).isInstanceOf(ForbiddenOperationException.class);
+    }
+
+    @Test
+    void simulationReserveeAuPayeurEtAuModeDeCreation() {
+        var simulation = new PaiementServiceImpl(paiementRepository, contratRepository, recuRepository,
+                pdfGeneratorService, documentStorageService, eventProducer, "", PaiementServiceImpl.Mode.SIMULATION, null, null);
+        UUID id = UUID.randomUUID();
+        Paiement paiement = Paiement.builder().id(id).payeurId(locataireId)
+                .statut(StatutPaiement.EN_ATTENTE).modePaiement("SIMULATION").build();
+        when(paiementRepository.findForUpdateById(id)).thenReturn(Optional.of(paiement));
+        assertThatThrownBy(() -> simulation.simuler(id, proprietaireId, StatutPaiement.VALIDE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        assertThatThrownBy(() -> paiementService.simuler(id, locataireId, StatutPaiement.VALIDE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        paiement.setModePaiement("KONNECT");
+        assertThatThrownBy(() -> simulation.simuler(id, locataireId, StatutPaiement.VALIDE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        verify(paiementRepository, never()).save(any());
+    }
+
+    @Test
+    void passageAStripePermetSeulementAuPayeurDeCloturerUneSimulation() {
+        var stripe = new PaiementServiceImpl(paiementRepository, contratRepository, recuRepository,
+                pdfGeneratorService, documentStorageService, eventProducer, "", PaiementServiceImpl.Mode.STRIPE, null, null);
+        UUID id = UUID.randomUUID();
+        Paiement paiement = Paiement.builder().id(id).payeurId(locataireId).destinataireId(proprietaireId)
+                .statut(StatutPaiement.EN_ATTENTE).modePaiement("SIMULATION").build();
+        when(paiementRepository.findForUpdateById(id)).thenReturn(Optional.of(paiement));
+        when(paiementRepository.findById(id)).thenReturn(Optional.of(paiement));
+        when(paiementRepository.save(paiement)).thenReturn(paiement);
+
+        assertThat(stripe.getPaiement(id, locataireId, false).simulationACloturer()).isTrue();
+        assertThat(stripe.getPaiement(id, proprietaireId, false).simulationACloturer()).isFalse();
+        assertThatThrownBy(() -> stripe.simuler(id, proprietaireId, StatutPaiement.ECHOUE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        assertThatThrownBy(() -> stripe.simuler(id, locataireId, StatutPaiement.VALIDE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        assertThatThrownBy(() -> stripe.actualiserPrestataire(id, locataireId))
+                .isInstanceOf(ForbiddenOperationException.class);
+        assertThat(paiement.getStatut()).isEqualTo(StatutPaiement.EN_ATTENTE);
+
+        assertThat(stripe.simuler(id, locataireId, StatutPaiement.ECHOUE).statut()).isEqualTo(StatutPaiement.ECHOUE);
+        assertThat(stripe.simuler(id, locataireId, StatutPaiement.ECHOUE).statut()).isEqualTo(StatutPaiement.ECHOUE);
+        assertThat(stripe.getPaiement(id, locataireId, false).simulationACloturer()).isFalse();
+        verify(paiementRepository).save(paiement);
+        verify(eventProducer).publierEvenement("PAYMENT_FAILED", id, locataireId);
+        verify(recuRepository, never()).save(any());
+    }
+
+    @Test
+    void unPaiementStripeNePeutPasEtreRefuseParSimulation() {
+        var stripe = new PaiementServiceImpl(paiementRepository, contratRepository, recuRepository,
+                pdfGeneratorService, documentStorageService, eventProducer, "", PaiementServiceImpl.Mode.STRIPE, null, null);
+        UUID id = UUID.randomUUID();
+        Paiement paiement = Paiement.builder().id(id).payeurId(locataireId)
+                .statut(StatutPaiement.EN_ATTENTE).modePaiement("STRIPE").build();
+        when(paiementRepository.findForUpdateById(id)).thenReturn(Optional.of(paiement));
+        assertThatThrownBy(() -> stripe.simuler(id, locataireId, StatutPaiement.ECHOUE))
+                .isInstanceOf(ForbiddenOperationException.class);
+        verify(paiementRepository, never()).save(any());
     }
 
     @Test

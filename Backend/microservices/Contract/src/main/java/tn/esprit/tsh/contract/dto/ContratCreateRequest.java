@@ -1,6 +1,7 @@
 package tn.esprit.tsh.contract.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
@@ -19,10 +20,12 @@ public record ContratCreateRequest(
 
         @NotNull(message = "loyerMensuel est obligatoire")
         @DecimalMin(value = "0.01", message = "loyerMensuel doit etre strictement positif")
+        @Digits(integer = 9, fraction = 3)
         BigDecimal loyerMensuel,
 
         @NotNull(message = "depotGarantie est obligatoire")
         @DecimalMin(value = "0.00", message = "depotGarantie doit etre positif ou nul")
+        @Digits(integer = 9, fraction = 3)
         BigDecimal depotGarantie,
 
         @NotNull(message = "dateDebut est obligatoire")

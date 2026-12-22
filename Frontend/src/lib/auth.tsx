@@ -17,6 +17,7 @@ import {
 } from './oidc'
 
 export interface Session {
+  subject?: string
   role: Role
   roles: Role[]
   name: string
@@ -135,6 +136,7 @@ function sessionFromTokens(tokens: Tokens, hasTransportProfile: boolean): Sessio
   if (hasTransportProfile && !roles.includes('transporter')) roles.push('transporter')
 
   return {
+    subject: claims.sub,
     role: roles[0] ?? 'user',
     roles,
     name,

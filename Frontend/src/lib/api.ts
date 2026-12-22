@@ -38,7 +38,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+async function apiResponse(path: string, init: RequestInit = {}, authenticated = true): Promise<Response> {
   const headers = new Headers(init.headers)
   const token = authenticated ? currentAccessToken() : null
   if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -87,8 +87,81 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, authenti
     }
     throw new ApiError(message, fields, response.status)
   }
+  return response
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+  const response = await apiResponse(path, init, authenticated)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+export interface NouveauBail {
+  logementId: string
+  locataireId: string
+  proprietaireId: string
+  loyerMensuel: number
+  depotGarantie: number
+  dateDebut: string
+  dateFin: string
+}
+
+export interface Bail extends NouveauBail {
+  id: string
+  statut: 'BROUILLON' | 'ACTIF' | 'RESILIE' | 'CLOTURE'
+  urlPdfMinio: string | null
+}
+
+export type NaturePaiement = 'DEPOT_GARANTIE' | 'LOYER' | 'CHARGES'
+
+export interface Paiement {
+  id: string
+  contratId: string
+  payeurId: string
+  typePaiement: NaturePaiement
+  statut: 'EN_ATTENTE' | 'VALIDE' | 'ECHOUE' | 'REMBOURSE'
+  datePaiement: string
+  referenceTransaction: string
+  montant: number
+  modePaiement: 'SIMULATION' | 'KONNECT' | 'STRIPE' | null
+  simulationACloturer: boolean
+  montantStripeEur: number | null
+  urlPaiement: string | null
+  recu: { numeroRecu: string; dateGeneration: string } | null
+}
+
+function postJson<T>(path: string, data: unknown) {
+  return apiFetch<T>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+}
+
+export const contratsApi = {
+  lister: (signal: AbortSignal) => apiFetch<Bail[]>('/contrats', { signal }),
+  creer: (bail: NouveauBail) => postJson<Bail>('/contrats', bail),
+  generer: (id: string) => apiFetch<Bail>(`/contrats/${id}/generer-pdf`, { method: 'POST' }),
+  historique: (signal: AbortSignal) => apiFetch<Paiement[]>('/paiements', { signal }),
+  initier: (contratId: string, typePaiement: NaturePaiement, montant: number) =>
+    postJson<Paiement>('/paiements', { contratId, typePaiement, montant }),
+  simuler: (id: string, resultat: 'VALIDE' | 'ECHOUE') =>
+    apiFetch<Paiement>(`/paiements/${id}/simulation?resultat=${resultat}`, { method: 'POST' }),
+  actualiser: (id: string) =>
+    apiFetch<Paiement>(`/paiements/${id}/actualiser`, { method: 'POST' }),
+  async telecharger(type: 'contrat' | 'recu', id: string) {
+    const path = type === 'contrat' ? `/contrats/${id}/document` : `/paiements/${id}/recu`
+    const response = await apiResponse(path)
+    if (!response.headers.get('Content-Type')?.includes('application/pdf')) {
+      throw new Error('Le document PDF est indisponible.')
+    }
+    const url = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${type}-${id}.pdf`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+  },
 }
 
 export interface TransportProfileInput {

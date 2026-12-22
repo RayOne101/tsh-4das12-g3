@@ -1,8 +1,10 @@
 package tn.esprit.tsh.contract.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 import tn.esprit.tsh.contract.dto.PaiementInitRequest;
 import tn.esprit.tsh.contract.dto.PaiementResponse;
 import tn.esprit.tsh.contract.dto.PaiementWebhookRequest;
@@ -24,6 +26,8 @@ import java.util.UUID;
 @Service
 public class PaiementServiceImpl implements IPaiementService {
 
+    public enum Mode { WEBHOOK, SIMULATION, KONNECT, STRIPE }
+
     private final PaiementRepository paiementRepository;
     private final ContratBailRepository contratRepository;
     private final RecuPaiementRepository recuRepository;
@@ -31,6 +35,9 @@ public class PaiementServiceImpl implements IPaiementService {
     private final DocumentStorageService documentStorageService;
     private final ContractEventProducer eventProducer;
     private final String webhookSecret;
+    private final Mode mode;
+    private final KonnectSandbox konnect;
+    private final StripeCheckout stripe;
 
     public PaiementServiceImpl(PaiementRepository paiementRepository,
                                ContratBailRepository contratRepository,
@@ -38,7 +45,9 @@ public class PaiementServiceImpl implements IPaiementService {
                                PdfGeneratorService pdfGeneratorService,
                                DocumentStorageService documentStorageService,
                                ContractEventProducer eventProducer,
-                               @Value("${payment.webhook.secret}") String webhookSecret) {
+                               @Value("${payment.webhook.secret}") String webhookSecret,
+                               @Value("${payment.mode}") Mode mode,
+                               KonnectSandbox konnect, StripeCheckout stripe) {
         this.paiementRepository = paiementRepository;
         this.contratRepository = contratRepository;
         this.recuRepository = recuRepository;
@@ -46,12 +55,16 @@ public class PaiementServiceImpl implements IPaiementService {
         this.documentStorageService = documentStorageService;
         this.eventProducer = eventProducer;
         this.webhookSecret = webhookSecret;
+        this.mode = mode;
+        this.konnect = konnect;
+        this.stripe = stripe;
     }
 
     @Override
     @Transactional
     public PaiementResponse initierPaiement(PaiementInitRequest request, UUID callerId, boolean isAdmin) {
-        ContratBail contrat = contratRepository.findById(request.contratId())
+        // Sérialiser les tentatives simultanées pour une même échéance.
+        ContratBail contrat = contratRepository.findForPaymentById(request.contratId())
                 .orElseThrow(() -> new ResourceNotFoundException("Contrat", request.contratId()));
 
         if (!isAdmin && !callerId.equals(contrat.getLocataireId())) {
@@ -59,6 +72,20 @@ public class PaiementServiceImpl implements IPaiementService {
         }
         if (contrat.getStatut() == StatutContrat.RESILIE || contrat.getStatut() == StatutContrat.CLOTURE) {
             throw new ConflictException("Impossible d'initier un paiement sur un contrat resilie ou cloture");
+        }
+
+        if (request.typePaiement() == TypePaiement.LOYER && request.montant().compareTo(contrat.getLoyerMensuel()) != 0
+                || request.typePaiement() == TypePaiement.DEPOT_GARANTIE && request.montant().compareTo(contrat.getDepotGarantie()) != 0) {
+            throw new IllegalArgumentException("Le montant doit correspondre au bail");
+        }
+        if (mode == Mode.WEBHOOK && webhookSecret.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Confirmation de paiement non configurée");
+        }
+        List<StatutPaiement> blocages = request.typePaiement() == TypePaiement.DEPOT_GARANTIE
+                ? List.of(StatutPaiement.EN_ATTENTE, StatutPaiement.VALIDE)
+                : List.of(StatutPaiement.EN_ATTENTE);
+        if (paiementRepository.existsByContratIdAndTypePaiementAndStatutIn(contrat.getId(), request.typePaiement(), blocages)) {
+            throw new ConflictException("Un paiement de ce type existe déjà pour ce bail");
         }
 
         String reference = (request.referenceTransaction() != null && !request.referenceTransaction().isBlank())
@@ -76,35 +103,116 @@ public class PaiementServiceImpl implements IPaiementService {
                 .montant(request.montant())
                 .typePaiement(request.typePaiement())
                 .referenceTransaction(reference)
+                .modePaiement(mode == Mode.WEBHOOK ? null : mode.name())
                 .datePaiement(LocalDateTime.now())
                 .statut(StatutPaiement.EN_ATTENTE)
                 .build();
 
         Paiement saved = paiementRepository.save(paiement);
+        if (mode == Mode.KONNECT || mode == Mode.STRIPE) {
+            paiementRepository.flush();
+            if (mode == Mode.STRIPE) stripe.initialiser(saved);
+            else konnect.initialiser(saved);
+        }
         eventProducer.publierEvenement("PAYMENT_INITIATED", saved.getId(), saved.getPayeurId());
-        return PaiementResponse.from(saved, null);
+        return PaiementResponse.from(saved, null, callerId);
     }
 
     @Override
     @Transactional
     public PaiementResponse traiterWebhook(PaiementWebhookRequest request, String webhookSecretHeader) {
-        if (!secretValide(webhookSecretHeader)) {
+        if (mode != Mode.WEBHOOK || !secretValide(webhookSecretHeader)) {
             throw new ForbiddenOperationException("Signature webhook invalide");
         }
 
         Paiement paiement = paiementRepository.findByReferenceTransaction(request.referenceTransaction())
                 .orElseThrow(() -> new ResourceNotFoundException("Paiement", request.referenceTransaction()));
 
-        // Idempotence : si la transaction a deja ete finalisee, on renvoie l'etat courant sans doublon.
+        if (paiement.getModePaiement() != null) {
+            throw new ForbiddenOperationException("Ce paiement utilise un autre mode de confirmation");
+        }
+        // Les anciens émetteurs fournissent uniquement la référence et le statut.
+        if (request.montant() != null || request.devise() != null) {
+            if (!"TND".equals(request.devise()) || request.montant() == null
+                    || paiement.getMontant().compareTo(request.montant()) != 0) {
+                throw new ConflictException("Montant ou devise du webhook incorrect");
+            }
+        }
+        return appliquerStatut(paiement, request.statut());
+    }
+
+    @Override
+    @Transactional
+    public PaiementResponse simuler(UUID id, UUID callerId, StatutPaiement resultat) {
+        Paiement paiement = chargerPourConfirmation(id, callerId, Mode.SIMULATION);
+        if (resultat != StatutPaiement.VALIDE && resultat != StatutPaiement.ECHOUE) {
+            throw new IllegalArgumentException("Résultat de simulation invalide");
+        }
+        // Après un changement de mode, seul le refus peut libérer l'échéance simulée.
+        if (mode != Mode.SIMULATION && resultat != StatutPaiement.ECHOUE) {
+            throw new ForbiddenOperationException("La simulation est désactivée. Clôture cette tentative pour pouvoir réessayer.");
+        }
+        return appliquerStatut(paiement, resultat);
+    }
+
+    @Override
+    @Transactional
+    public PaiementResponse actualiserPrestataire(UUID id, UUID callerId) {
+        if (mode != Mode.KONNECT && mode != Mode.STRIPE) {
+            throw new ForbiddenOperationException("Aucun prestataire actif");
+        }
+        return verifierPrestataire(chargerPourConfirmation(id, callerId, mode), mode);
+    }
+
+    @Override
+    @Transactional
+    public void notifierStripe(String payload, String signature) {
+        if (mode != Mode.STRIPE) throw new ForbiddenOperationException("Stripe désactivé");
+        stripe.referenceSignee(payload, signature)
+                .flatMap(paiementRepository::findByReferencePrestataire)
+                .ifPresent(paiement -> verifierPrestataire(paiement, Mode.STRIPE));
+    }
+
+    @Override
+    @Transactional
+    public void notifierKonnect(String reference) {
+        Paiement paiement = paiementRepository.findByReferencePrestataire(reference)
+                .orElseThrow(() -> new ResourceNotFoundException("Paiement", reference));
+        verifierPrestataire(paiement, Mode.KONNECT);
+    }
+
+    private Paiement chargerPourConfirmation(UUID id, UUID callerId, Mode attendu) {
+        Paiement paiement = paiementRepository.findForUpdateById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Paiement", id));
+        if (!attendu.name().equals(paiement.getModePaiement())
+                || !callerId.equals(paiement.getPayeurId())) {
+            throw new ForbiddenOperationException("Confirmation interdite");
+        }
+        return paiement;
+    }
+
+    private PaiementResponse verifierPrestataire(Paiement paiement, Mode attendu) {
+        if (mode != attendu || !attendu.name().equals(paiement.getModePaiement())) {
+            throw new ForbiddenOperationException("Prestataire incorrect");
+        }
+        StatutPaiement statut = paiement.getStatut();
+        if (statut == StatutPaiement.EN_ATTENTE) {
+            statut = attendu == Mode.STRIPE ? stripe.verifier(paiement) : konnect.verifier(paiement);
+        }
+        return appliquerStatut(paiement, statut);
+    }
+
+    private PaiementResponse appliquerStatut(Paiement paiement, StatutPaiement statut) {
+        // La lecture verrouillée évite deux créations de reçu sur des callbacks concurrents.
         if (paiement.getStatut() == StatutPaiement.VALIDE || paiement.getStatut() == StatutPaiement.REMBOURSE) {
             RecuPaiement recuExistant = recuRepository.findByPaiementId(paiement.getId()).orElse(null);
             return PaiementResponse.from(paiement, recuExistant);
         }
-        if (paiement.getStatut() == request.statut()) {
-            return PaiementResponse.from(paiement, null);
+        if (paiement.getStatut() == statut || paiement.getStatut() == StatutPaiement.ECHOUE) {
+            return PaiementResponse.from(paiement, null, paiement.getPayeurId());
         }
 
-        paiement.setStatut(request.statut());
+        paiement.setStatut(statut);
         paiement.setDatePaiement(LocalDateTime.now());
         Paiement saved = paiementRepository.save(paiement);
 
@@ -124,7 +232,7 @@ public class PaiementServiceImpl implements IPaiementService {
     public PaiementResponse getPaiement(UUID paiementId, UUID callerId, boolean isAdmin) {
         Paiement paiement = chargerEtVerifierAcces(paiementId, callerId, isAdmin);
         RecuPaiement recu = recuRepository.findByPaiementId(paiement.getId()).orElse(null);
-        return PaiementResponse.from(paiement, recu);
+        return reponseHistorique(paiement, recu, callerId);
     }
 
     @Override
@@ -143,8 +251,16 @@ public class PaiementServiceImpl implements IPaiementService {
         }
 
         return paiements.stream()
-                .map(p -> PaiementResponse.from(p, recuRepository.findByPaiementId(p.getId()).orElse(null)))
+                .map(p -> reponseHistorique(p, recuRepository.findByPaiementId(p.getId()).orElse(null), callerId))
                 .toList();
+    }
+
+    private PaiementResponse reponseHistorique(Paiement paiement, RecuPaiement recu, UUID callerId) {
+        boolean simulationACloturer = mode != Mode.SIMULATION
+                && Mode.SIMULATION.name().equals(paiement.getModePaiement())
+                && paiement.getStatut() == StatutPaiement.EN_ATTENTE
+                && callerId.equals(paiement.getPayeurId());
+        return PaiementResponse.from(paiement, recu, callerId, simulationACloturer);
     }
 
     @Override
@@ -187,7 +303,7 @@ public class PaiementServiceImpl implements IPaiementService {
     }
 
     private boolean secretValide(String providedSecret) {
-        if (providedSecret == null || webhookSecret == null) {
+        if (providedSecret == null || webhookSecret == null || webhookSecret.isBlank()) {
             return false;
         }
         return MessageDigest.isEqual(

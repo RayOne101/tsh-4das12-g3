@@ -1,5 +1,7 @@
 package tn.esprit.tsh.contract.service;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import tn.esprit.tsh.contract.entity.*;
 
@@ -16,7 +18,7 @@ class PdfGeneratorServiceTest {
     private final PdfGeneratorService pdfGeneratorService = new PdfGeneratorService();
 
     @Test
-    void genererContratPdfProducesValidPdfHeader() {
+    void bailRemplissableSurDeuxPages() throws Exception {
         ContratBail contrat = ContratBail.builder()
                 .id(UUID.randomUUID())
                 .logementId(UUID.randomUUID())
@@ -30,9 +32,27 @@ class PdfGeneratorServiceTest {
                 .build();
 
         byte[] pdf = pdfGeneratorService.genererContratPdf(contrat);
-
-        assertThat(pdf).isNotEmpty();
-        assertThat(new String(pdf, 0, 4, StandardCharsets.US_ASCII)).isEqualTo("%PDF");
+        try (var doc = Loader.loadPDF(pdf)) {
+            assertThat(doc.getNumberOfPages()).isEqualTo(2);
+            assertThat(new PDFTextStripper().getText(doc)).contains("01/09/2026 au 30/06/2027",
+                    "Signature du bailleur", "Signature du locataire", contrat.getId().toString());
+            var form = doc.getDocumentCatalog().getAcroForm();
+            assertThat(form.getFields()).hasSize(17);
+            for (var field : form.getFields()) {
+                var widget = field.getWidgets().get(0);
+                assertThat(widget.isPrinted()).isTrue();
+                assertThat(widget.getPage().getAnnotations()).extracting(a -> a.getCOSObject())
+                        .contains(widget.getCOSObject());
+            }
+            form.getField("locataireNom").setValue("Inès Test");
+            var copie = new java.io.ByteArrayOutputStream();
+            doc.save(copie);
+            try (var relu = Loader.loadPDF(copie.toByteArray())) {
+                var nom = relu.getDocumentCatalog().getAcroForm().getField("locataireNom");
+                assertThat(nom.getValueAsString()).isEqualTo("Inès Test");
+                assertThat(nom.getWidgets().get(0).getNormalAppearanceStream().getCOSObject().getLength()).isPositive();
+            }
+        }
     }
 
     @Test

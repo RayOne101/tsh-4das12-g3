@@ -69,7 +69,7 @@ const mockItems: MarketplaceItem[] = furniture.map((item) => ({
 
 export function Marketplace() {
   const { toast } = useToast()
-  const { isAuthenticated, session, userId } = useAuth()
+  const { isAuthenticated, session } = useAuth()
   const { favorites, toggleFavorite } = useFavorites()
   const [onlyFavorites, setOnlyFavorites] = useState(false)
   const [myListingsOpen, setMyListingsOpen] = useState(false)
@@ -101,8 +101,7 @@ export function Marketplace() {
   const [demandePrix, setDemandePrix] = useState('')
   const [sendingDemande, setSendingDemande] = useState(false)
 
-  const currentUserSub = userId
-  const isAdminUser = session?.role === 'admin'
+  const currentUserSub = session?.subject ?? null
 
   const loadRealData = useCallback(async () => {
     if (!realMode || !isAuthenticated || !currentUserSub) {

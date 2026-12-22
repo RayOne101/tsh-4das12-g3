@@ -22,6 +22,26 @@ services:
       timeout: 5s
       retries: 10
 
+  # Initialise aussi les volumes existants, sans toucher aux autres bases.
+  contract-db-init:
+    image: postgres:16-alpine
+    depends_on:
+      postgres-user:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres-user
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    command:
+      - sh
+      - -ec
+      - |
+        psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT 'CREATE DATABASE tsh_contrats'
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'tsh_contrats')
+        \gexec
+        SQL
+
   pgweb:
     image: sosedoff/pgweb:latest
     container_name: tsh-pgweb

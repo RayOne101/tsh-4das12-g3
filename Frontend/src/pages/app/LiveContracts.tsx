@@ -108,26 +108,21 @@ function HostedCheckout({ url, stripeEur, busy, onCheck }: {
   return (
     <div className="space-y-4">
       <div className="rounded-2xl bg-white p-4">
-        <p className="flex items-center gap-2 font-semibold"><CreditCard className="size-5 text-sage" />
-          {stripe ? 'Stripe Checkout · Test' : 'Konnect Sandbox'}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 font-semibold">
+            <CreditCard className="size-5 text-sage" /> {provider}
+          </p>
+          <Pill tone="sage">Mode test — Aucun débit réel</Pill>
+        </div>
         {stripe && <div className="mt-3 rounded-xl bg-cream p-3">
           <p className="font-semibold">Montant sur Stripe · {stripeEur.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}</p>
           <p className="text-xs text-ink-soft">Taux fictif de démonstration · 1 € = 3,400 DT</p>
         </div>}
-        <p className="mt-2 text-ink-soft">Utilise uniquement une carte de test sur {provider}. Aucun débit réel.</p>
-        {stripe && <p className="mt-2">Pour un succès, saisis <strong className="whitespace-nowrap">4242 4242 4242 4242</strong>,
-          une date future et trois chiffres pour le CVC.</p>}
-        <a className="mt-3 inline-flex items-center gap-1 font-semibold text-sage underline"
-          href={stripe ? 'https://docs.stripe.com/testing' : 'https://docs.konnect.network/docs/fr/overview/environments'}
-          target="_blank" rel="noreferrer">
-          Voir les cartes de test {provider} <ExternalLink className="size-3.5" />
-        </a>
       </div>
       <a className={cn('btn-primary w-full', busy && 'pointer-events-none opacity-50')}
         href={busy ? undefined : url} target={stripe ? '_self' : '_blank'} rel="noreferrer" onClick={() => setAwaitingReturn(!stripe)}>
         Payer par carte sur {provider} <ExternalLink className="size-4" />
       </a>
-      <p>Au retour sur TSH, le serveur vérifiera le paiement auprès de {provider}.</p>
       <button disabled={busy} className="btn-ghost w-full" onClick={() => {
         setAwaitingReturn(false)
         onCheck()
@@ -408,7 +403,7 @@ export function LiveContracts({ subject }: { subject: string }) {
           setCheckout(null)
           setCheckoutMessage('')
         }
-      }} title={checkout?.urlPaiement ? 'Paiement par carte de test' : 'Paiement'}>
+      }} title={checkout?.urlPaiement ? 'Paiement par carte' : 'Paiement'}>
         {checkout && <div className="space-y-4 text-sm">
           <p>{reference(checkout.contratId)} · {types[checkout.typePaiement]}</p>
           <p className="text-3xl font-semibold">{montant(checkout.montant)}</p>

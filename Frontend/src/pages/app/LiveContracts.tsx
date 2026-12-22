@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Copy, Download, FileText, Plus, Receipt, RefreshCw, Wallet } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Copy, CreditCard, Download, ExternalLink, FileText, Plus, Receipt, RefreshCw, Wallet } from 'lucide-react'
 import { PageHeader, Panel } from '@/components/AppBits'
 import { Modal } from '@/components/Modal'
 import { EmptyState, Pill, StatCard } from '@/components/ui'
@@ -9,7 +10,7 @@ import { cn } from '@/lib/utils'
 
 const tabs = ['Contrats', 'Paiements', 'Reçus'] as const
 type Tab = (typeof tabs)[number]
-const statutsBail = { BROUILLON: 'Brouillon', ACTIF: 'Actif', RESILIE: 'Résilié', CLOTURE: 'Clôturé' }
+const statutsBail = { BROUILLON: 'Brouillon', ACTIF: 'Actif sur TSH', RESILIE: 'Résilié', CLOTURE: 'Clôturé' }
 const statutsPaiement = { EN_ATTENTE: 'En attente', VALIDE: 'Validé', ECHOUE: 'Échoué', REMBOURSE: 'Remboursé' }
 const types = { DEPOT_GARANTIE: 'Dépôt de garantie', LOYER: 'Loyer', CHARGES: 'Charges' }
 const devise = new Intl.NumberFormat('fr-TN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
@@ -85,8 +86,63 @@ function BailForm({ subject, busy, onSave }: {
   )
 }
 
+function HostedCheckout({ url, stripeEur, busy, onCheck }: {
+  url: string
+  stripeEur: number | null
+  busy: boolean
+  onCheck: () => void
+}) {
+  const [awaitingReturn, setAwaitingReturn] = useState(false)
+  const stripe = stripeEur != null
+  const provider = stripe ? 'Stripe' : 'Konnect'
+  useEffect(() => {
+    if (!awaitingReturn || busy) return
+    function onReturn() {
+      setAwaitingReturn(false)
+      onCheck()
+    }
+    window.addEventListener('focus', onReturn, { once: true })
+    return () => window.removeEventListener('focus', onReturn)
+  }, [awaitingReturn, busy, onCheck])
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-white p-4">
+        <p className="flex items-center gap-2 font-semibold"><CreditCard className="size-5 text-sage" />
+          {stripe ? 'Stripe Checkout · Test' : 'Konnect Sandbox'}</p>
+        {stripe && <div className="mt-3 rounded-xl bg-cream p-3">
+          <p className="font-semibold">Montant sur Stripe · {stripeEur.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}</p>
+          <p className="text-xs text-ink-soft">Taux fictif de démonstration · 1 € = 3,400 DT</p>
+        </div>}
+        <p className="mt-2 text-ink-soft">Utilise uniquement une carte de test sur {provider}. Aucun débit réel.</p>
+        {stripe && <p className="mt-2">Pour un succès, saisis <strong className="whitespace-nowrap">4242 4242 4242 4242</strong>,
+          une date future et trois chiffres pour le CVC.</p>}
+        <a className="mt-3 inline-flex items-center gap-1 font-semibold text-sage underline"
+          href={stripe ? 'https://docs.stripe.com/testing' : 'https://docs.konnect.network/docs/fr/overview/environments'}
+          target="_blank" rel="noreferrer">
+          Voir les cartes de test {provider} <ExternalLink className="size-3.5" />
+        </a>
+      </div>
+      <a className={cn('btn-primary w-full', busy && 'pointer-events-none opacity-50')}
+        href={busy ? undefined : url} target={stripe ? '_self' : '_blank'} rel="noreferrer" onClick={() => setAwaitingReturn(!stripe)}>
+        Payer par carte sur {provider} <ExternalLink className="size-4" />
+      </a>
+      <p>Au retour sur TSH, le serveur vérifiera le paiement auprès de {provider}.</p>
+      <button disabled={busy} className="btn-ghost w-full" onClick={() => {
+        setAwaitingReturn(false)
+        onCheck()
+      }}>
+        <RefreshCw className={cn('size-4', busy && 'animate-spin')} />
+        {busy ? 'Vérification en cours…' : 'Vérifier le paiement'}
+      </button>
+    </div>
+  )
+}
+
 export function LiveContracts({ subject }: { subject: string }) {
   const { toast } = useToast()
+  const [params, setParams] = useSearchParams()
+  const stripeReturn = params.get('stripe')
   const [tab, setTab] = useState<Tab>('Contrats')
   const [baux, setBaux] = useState<Bail[]>([])
   const [paiements, setPaiements] = useState<Paiement[]>([])
@@ -94,6 +150,7 @@ export function LiveContracts({ subject }: { subject: string }) {
   const [creating, setCreating] = useState(false)
   const [detail, setDetail] = useState<Bail | null>(null)
   const [checkout, setCheckout] = useState<Paiement | null>(null)
+  const [checkoutMessage, setCheckoutMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -113,6 +170,21 @@ export function LiveContracts({ subject }: { subject: string }) {
         if (signal.aborted) return
         setBaux(leases)
         setPaiements(payments)
+        if (stripeReturn) {
+          const payment = payments.find((p) => p.id === stripeReturn && p.modePaiement === 'STRIPE' && p.payeurId === subject)
+          const next = new URLSearchParams(params)
+          next.delete('stripe')
+          setParams(next, { replace: true })
+          if (payment) {
+            showPayments(payment.contratId)
+            if (payment.statut === 'EN_ATTENTE') {
+              setCheckout(payment)
+              confirmer(payment)
+            } else {
+              toast(statutsPaiement[payment.statut], payment.statut === 'VALIDE' ? 'success' : 'info')
+            }
+          }
+        }
       })
       .catch((err: Error) => {
         if (!signal.aborted) setError(err.message)
@@ -152,15 +224,27 @@ export function LiveContracts({ subject }: { subject: string }) {
 
   function confirmer(paiement: Paiement, resultat?: 'VALIDE' | 'ECHOUE') {
     void run(async () => {
-      const updated = resultat
-        ? await contratsApi.simuler(paiement.id, resultat)
-        : await contratsApi.actualiser(paiement.id)
+      setCheckoutMessage('')
+      let updated: Paiement
+      try {
+        updated = resultat
+          ? await contratsApi.simuler(paiement.id, resultat)
+          : await contratsApi.actualiser(paiement.id)
+      } catch (err) {
+        setCheckoutMessage(err instanceof Error ? err.message : 'Vérification impossible. Réessaie dans un instant.')
+        return
+      }
       setPaiements((current) => current.map((p) => p.id === updated.id ? updated : p))
       if (updated.statut === 'EN_ATTENTE') {
-        toast('Confirmation du prestataire en attente.', 'info')
+        setCheckoutMessage('Confirmation en attente. Vérifie à nouveau dans quelques instants.')
         return
       }
       setCheckout(null)
+      if (paiement.simulationACloturer && updated.statut === 'ECHOUE') {
+        setTab('Contrats')
+        toast('Simulation clôturée. Tu peux maintenant lancer un nouveau paiement.', 'info')
+        return
+      }
       toast(statutsPaiement[updated.statut], updated.statut === 'VALIDE' ? 'success' : 'info')
     })
   }
@@ -222,7 +306,7 @@ export function LiveContracts({ subject }: { subject: string }) {
               {baux.map((bail) => {
                 const locataire = bail.locataireId === subject
                 const operations = paiements.filter((p) => p.contratId === bail.id)
-                const loyerEnCours = operations.some((p) => p.typePaiement === 'LOYER' && p.statut === 'EN_ATTENTE')
+                const loyerEnCours = operations.find((p) => p.typePaiement === 'LOYER' && p.statut === 'EN_ATTENTE')
                 const depotDu = bail.depotGarantie > 0 && !operations.some((p) =>
                   p.typePaiement === 'DEPOT_GARANTIE' && (p.statut === 'EN_ATTENTE' || p.statut === 'VALIDE'))
                 return (
@@ -239,25 +323,34 @@ export function LiveContracts({ subject }: { subject: string }) {
                         <p className="text-xs text-ink-soft">Dépôt · {montant(bail.depotGarantie)}</p>
                       </div>
                     </div>
+                    {(bail.statut === 'BROUILLON' || bail.statut === 'ACTIF') && (
+                      <p className="mt-3 text-sm text-ink-soft">
+                        Complétez et imprimez le PDF. Le propriétaire et le locataire signent devant l’agent municipal.
+                      </p>
+                    )}
                     <div className="mt-4 flex flex-wrap gap-2 border-t border-ink/10 pt-4">
                       <button className="btn-ghost btn-sm" onClick={() => setDetail(bail)}>Détails</button>
                       {bail.statut === 'BROUILLON' && (
                         <button className="btn-ink btn-sm" disabled={busy} onClick={() => run(async () => {
                           const updated = await contratsApi.generer(bail.id)
                           setBaux((current) => current.map((b) => b.id === updated.id ? updated : b))
-                          toast('Bail activé et PDF archivé.', 'success')
-                        })}>Activer et générer le PDF</button>
+                          toast('PDF prêt. Télécharge-le pour le compléter et l’imprimer.', 'success')
+                        })}>Générer le bail PDF</button>
                       )}
                       {bail.urlPdfMinio && (
                         <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run(() => contratsApi.telecharger('contrat', bail.id))}>
-                          <Download className="size-4" /> Bail PDF
+                          <Download className="size-4" /> Télécharger le bail PDF
                         </button>
                       )}
                       <button className="btn-ghost btn-sm" onClick={() => showPayments(bail.id)}>Historique</button>
                       {locataire && bail.statut === 'ACTIF' && (
                         <>
                           {depotDu && <button disabled={busy} className="btn-ink btn-sm" onClick={() => initier(bail, 'DEPOT_GARANTIE')}>Payer le dépôt</button>}
-                          {!loyerEnCours && <button disabled={busy} className="btn-primary btn-sm" onClick={() => initier(bail, 'LOYER')}>Payer le loyer</button>}
+                          <button disabled={busy} className="btn-primary btn-sm"
+                            onClick={() => loyerEnCours ? setCheckout(loyerEnCours) : initier(bail, 'LOYER')}>
+                            {loyerEnCours?.simulationACloturer ? 'Clôturer la simulation du loyer'
+                              : loyerEnCours ? 'Reprendre le paiement du loyer' : 'Payer le loyer'}
+                          </button>
                         </>
                       )}
                     </div>
@@ -310,11 +403,23 @@ export function LiveContracts({ subject }: { subject: string }) {
           }).map(([key, value]) => <div key={key}><dt className="field-label">{key}</dt><dd className="break-all">{value}</dd></div>)}
         </dl>}
       </Modal>
-      <Modal open={!!checkout} onClose={() => !busy && setCheckout(null)} title="Paiement">
+      <Modal open={!!checkout} onClose={() => {
+        if (!busy) {
+          setCheckout(null)
+          setCheckoutMessage('')
+        }
+      }} title={checkout?.urlPaiement ? 'Paiement par carte de test' : 'Paiement'}>
         {checkout && <div className="space-y-4 text-sm">
           <p>{reference(checkout.contratId)} · {types[checkout.typePaiement]}</p>
           <p className="text-3xl font-semibold">{montant(checkout.montant)}</p>
-          {checkout.modePaiement === 'SIMULATION' ? (
+          {checkout.simulationACloturer ? (
+            <>
+              <p>Cette ancienne simulation bloque un nouveau paiement. Clôture-la pour la marquer comme échouée, sans débit ni reçu.</p>
+              <button disabled={busy} className="btn-primary" onClick={() => confirmer(checkout, 'ECHOUE')}>
+                Clôturer la simulation
+              </button>
+            </>
+          ) : checkout.modePaiement === 'SIMULATION' ? (
             <>
               <p>Simulation locale gratuite. Aucun débit réel.</p>
               <div className="flex flex-wrap gap-2">
@@ -322,13 +427,11 @@ export function LiveContracts({ subject }: { subject: string }) {
                 <button disabled={busy} className="btn-ghost" onClick={() => confirmer(checkout, 'ECHOUE')}>Simuler un refus</button>
               </div>
             </>
-          ) : checkout.urlPaiement ? (
-            <>
-              <p>Utilise une carte de test Konnect, puis vérifie le résultat ici.</p>
-              <a className="btn-primary" href={checkout.urlPaiement} target="_blank" rel="noreferrer">Ouvrir Konnect Sandbox</a>
-              <button disabled={busy} className="btn-ghost" onClick={() => confirmer(checkout)}>Vérifier le paiement</button>
-            </>
+          ) : checkout.urlPaiement && (checkout.modePaiement === 'KONNECT' || checkout.modePaiement === 'STRIPE') ? (
+            <HostedCheckout url={checkout.urlPaiement} stripeEur={checkout.montantStripeEur}
+              busy={busy} onCheck={() => confirmer(checkout)} />
           ) : <p>Confirmation en attente pour {checkout.referenceTransaction}. Actualise l’historique après la confirmation.</p>}
+          {checkoutMessage && <p role="status" className="rounded-xl bg-clay-soft p-3">{checkoutMessage}</p>}
         </div>}
       </Modal>
     </>

@@ -16,7 +16,9 @@ public interface IPaiementService {
 
     PaiementResponse simuler(UUID id, UUID callerId, StatutPaiement resultat);
 
-    PaiementResponse actualiserKonnect(UUID id, UUID callerId);
+    PaiementResponse actualiserPrestataire(UUID id, UUID callerId);
+
+    void notifierStripe(String payload, String signature);
 
     void notifierKonnect(String reference);
 

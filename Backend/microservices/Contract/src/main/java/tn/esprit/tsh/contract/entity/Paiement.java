@@ -46,8 +46,11 @@ public class Paiement {
     @Column(unique = true)
     private String referencePrestataire;
 
-    @Column(length = 1024)
+    @Column(length = 4096)
     private String urlPaiement;
+
+    @Column(precision = 12, scale = 2)
+    private BigDecimal montantStripeEur;
 
     @Column(nullable = false)
     private LocalDateTime datePaiement;

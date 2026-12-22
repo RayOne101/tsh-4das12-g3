@@ -1,0 +1,6 @@
+# Copier vers stripe.local uniquement pour utiliser Stripe Checkout en test.
+PAYMENT_MODE=STRIPE
+STRIPE_SECRET_KEY=
+# Facultatif, secret de signature du webhook de test Stripe.
+STRIPE_WEBHOOK_SECRET=
+STRIPE_RETURN_URL=http://localhost:5173/app/contrats

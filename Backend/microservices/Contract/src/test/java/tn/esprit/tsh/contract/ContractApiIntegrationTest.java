@@ -130,7 +130,9 @@ class ContractApiIntegrationTest {
                 .thenAnswer(invocation -> {
                     byte[] document = invocation.getArgument(1);
                     try (var pdf = Loader.loadPDF(document)) {
-                        assertThat(new PDFTextStripper().getText(pdf)).contains("Statut : ACTIF", "620.125 TND");
+                        assertThat(new PDFTextStripper().getText(pdf))
+                                .contains("620.125 TND", "agent municipal", "légalisation des signatures et les cachets")
+                                .doesNotContain("Statut : ACTIF");
                     }
                     return "contrats/" + id + "/bail.pdf";
                 });

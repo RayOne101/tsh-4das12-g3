@@ -16,7 +16,8 @@ Périmètre défini par le [cahier des charges](../../../Documentation/TSH_Cahie
 ## Vérifications réalisées
 
 - [x] Vérifier la création de `tsh_contrats` sur PostgreSQL neuf et isolé puis rejouer la commande sans recréer la base. Vérifier aussi le volume local existant, l’inscription de Contract dans Eureka et les routes `/api/contrats` et `/api/paiements` dans la Gateway.
-- [x] Exécuter les 23 tests de Contract, compiler la Gateway et vérifier les types et la compilation du frontend.
+- [x] Exécuter les 24 tests de Contract, compiler la Gateway et vérifier les types et la compilation du frontend.
+- [x] Vérifier dans Chrome le lien vers le prestataire, le retour dans TSH, l’attente puis l’affichage du reçu avec des réponses HTTP simulées.
 - [x] Brancher [l’écran React](../../../Frontend/src/pages/app/LiveContracts.tsx) sur les [appels authentifiés](../../../Frontend/src/lib/api.ts), y compris les téléchargements. Conserver les exemples hors ligne lorsque les données fictives sont activées.
 - [x] Tester dans Chrome avec Keycloak, PostgreSQL, MinIO et Kafka. Créer un bail, l’activer, télécharger le PDF, simuler un refus puis un succès de 620,125 DT et recharger la page. Vérifier les mêmes PDF avec les deux comptes de démonstration et un seul événement `PAYMENT_VALIDATED` après rejeu.
 - [x] Tester le refus d’accès d’un tiers au bail, à l’historique et au reçu avec [MockMvc](src/test/java/tn/esprit/tsh/contract/ContractApiIntegrationTest.java).
@@ -26,7 +27,7 @@ Périmètre défini par le [cahier des charges](../../../Documentation/TSH_Cahie
 
 1. [ ] Convenir avec User et Housing de la correspondance entre profils, comptes et logements. Remplacer la saisie manuelle et vérifier que le logement existe et appartient au propriétaire. Le service utilise aujourd’hui le champ `sub` de Keycloak pour chaque partie.
 2. [ ] Rejouer le parcours avec deux membres sans privilège administrateur et un troisième compte extérieur. Le compte propriétaire de la démonstration locale dispose aussi du rôle admin.
-3. [ ] Si un prestataire est exigé pour la soutenance, confirmer le choix avec l’équipe. Tester le dépôt et le premier loyer dans le [bac à sable Konnect](https://docs.konnect.network/docs/en/overview/environments) avec les identifiants de test, y compris le retour automatique, un refus et une nouvelle tentative. Les tests du connecteur utilisent des réponses HTTP simulées.
+3. [ ] Tester le dépôt et le premier loyer sur la page hébergée par Konnect Sandbox avec les identifiants de test, y compris le retour automatique, un refus et une nouvelle tentative.
 4. [ ] Exécuter les dossiers 5 et 6 dans Postman avec leurs modes respectifs.
 
 ## Relancer la démonstration sous Windows
@@ -62,7 +63,15 @@ Ouvrir [Contrats et paiements](http://localhost:5173/app/contrats) avec le compt
 
 - **SIMULATION** permet au payeur de choisir entre succès et refus pour ses propres transactions de test. Dans Postman, obtenir les deux jetons du dossier 1 puis exécuter le dossier 5.
 - **WEBHOOK** est le mode par défaut. Définir `PAYMENT_WEBHOOK_SECRET` côté serveur et `webhookSecret` dans les variables locales Postman. Exécuter 5.1 à 5.4, puis le dossier 6, puis 5.7 et 5.8. Le serveur refuse l’initiation si le secret est vide.
-- **KONNECT** utilise uniquement le serveur de test. Définir `KONNECT_API_KEY` et `KONNECT_WALLET_ID` côté serveur. Le bouton « Vérifier le paiement » relit la transaction. Pour la notification automatique, définir `KONNECT_WEBHOOK_URL` avec une adresse HTTPS accessible au prestataire et se terminant par `/api/paiements/konnect/webhook`. Garder les secrets hors du dépôt et du frontend.
+- **KONNECT** ouvre la page hébergée du prestataire en environnement de test. La saisie de la carte a lieu sur Konnect.
+
+### Activer le paiement par carte sur Konnect Sandbox
+
+1. Se connecter au [tableau de bord de test](https://dashboard.sandbox.konnect.network). Relever l’identifiant du portefeuille et générer une clé API de test dans le profil de l’organisation.
+2. Copier [konnect.local.example](konnect.local.example) vers `Backend/microservices/Contract/konnect.local` si ce fichier est absent. Remplir les deux valeurs sans guillemets. Ce fichier est ignoré par Git. Ne jamais coller les clés dans React, un ticket ou une conversation.
+3. Lancer Contract depuis le module ou la racine avec `$env:PAYMENT_MODE = "KONNECT"` dans le terminal du service, à la place de SIMULATION. Redémarrer le service après tout changement de clé.
+4. Comme locataire, initier un nouveau loyer ou dépôt puis choisir « Payer par carte sur Konnect ». Utiliser une [carte de test officielle](https://docs.konnect.network/docs/fr/overview/environments) sur la page du prestataire. Les anciens paiements locaux restent des simulations.
+5. Revenir dans TSH pour déclencher la vérification par le serveur. Si le paiement est encore en attente, utiliser « Vérifier le paiement ». Le reçu apparaît après validation du statut, des références, du montant et de la devise. Pour recevoir aussi les notifications serveur, définir `KONNECT_WEBHOOK_URL` avec une adresse HTTPS accessible au prestataire se terminant par `/api/paiements/konnect/webhook`.
 
 Relancer Contract après un changement de mode. Terminer les paiements en attente avant de changer de mode. Pour relancer les contrôles automatiques depuis la racine du dépôt, utiliser les commandes suivantes.
 

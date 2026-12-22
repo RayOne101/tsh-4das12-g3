@@ -89,7 +89,9 @@ export interface Paiement {
   datePaiement: string
   referenceTransaction: string
   montant: number
-  modePaiement: 'SIMULATION' | 'KONNECT' | null
+  modePaiement: 'SIMULATION' | 'KONNECT' | 'STRIPE' | null
+  simulationACloturer: boolean
+  montantStripeEur: number | null
   urlPaiement: string | null
   recu: { numeroRecu: string; dateGeneration: string } | null
 }

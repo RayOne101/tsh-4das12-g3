@@ -80,7 +80,14 @@ public class PaiementController {
 
     @PostMapping("/{id}/actualiser")
     public PaiementResponse actualiser(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return paiementService.actualiserKonnect(id, JwtUserHelper.extractUserId(jwt));
+        return paiementService.actualiserPrestataire(id, JwtUserHelper.extractUserId(jwt));
+    }
+
+    @PostMapping("/stripe/webhook")
+    public ResponseEntity<Void> stripe(@RequestBody String payload,
+            @RequestHeader("Stripe-Signature") String signature) {
+        paiementService.notifierStripe(payload, signature);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/konnect/webhook")

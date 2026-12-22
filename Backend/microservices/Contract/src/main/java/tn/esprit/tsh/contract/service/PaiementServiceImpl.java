@@ -26,7 +26,7 @@ import java.util.UUID;
 @Service
 public class PaiementServiceImpl implements IPaiementService {
 
-    public enum Mode { WEBHOOK, SIMULATION, KONNECT }
+    public enum Mode { WEBHOOK, SIMULATION, KONNECT, STRIPE }
 
     private final PaiementRepository paiementRepository;
     private final ContratBailRepository contratRepository;
@@ -37,6 +37,7 @@ public class PaiementServiceImpl implements IPaiementService {
     private final String webhookSecret;
     private final Mode mode;
     private final KonnectSandbox konnect;
+    private final StripeCheckout stripe;
 
     public PaiementServiceImpl(PaiementRepository paiementRepository,
                                ContratBailRepository contratRepository,
@@ -46,7 +47,7 @@ public class PaiementServiceImpl implements IPaiementService {
                                ContractEventProducer eventProducer,
                                @Value("${payment.webhook.secret}") String webhookSecret,
                                @Value("${payment.mode}") Mode mode,
-                               KonnectSandbox konnect) {
+                               KonnectSandbox konnect, StripeCheckout stripe) {
         this.paiementRepository = paiementRepository;
         this.contratRepository = contratRepository;
         this.recuRepository = recuRepository;
@@ -56,6 +57,7 @@ public class PaiementServiceImpl implements IPaiementService {
         this.webhookSecret = webhookSecret;
         this.mode = mode;
         this.konnect = konnect;
+        this.stripe = stripe;
     }
 
     @Override
@@ -107,12 +109,13 @@ public class PaiementServiceImpl implements IPaiementService {
                 .build();
 
         Paiement saved = paiementRepository.save(paiement);
-        if (mode == Mode.KONNECT) {
+        if (mode == Mode.KONNECT || mode == Mode.STRIPE) {
             paiementRepository.flush();
-            konnect.initialiser(saved);
+            if (mode == Mode.STRIPE) stripe.initialiser(saved);
+            else konnect.initialiser(saved);
         }
         eventProducer.publierEvenement("PAYMENT_INITIATED", saved.getId(), saved.getPayeurId());
-        return PaiementResponse.from(saved, null);
+        return PaiementResponse.from(saved, null, callerId);
     }
 
     @Override
@@ -145,13 +148,29 @@ public class PaiementServiceImpl implements IPaiementService {
         if (resultat != StatutPaiement.VALIDE && resultat != StatutPaiement.ECHOUE) {
             throw new IllegalArgumentException("Résultat de simulation invalide");
         }
+        // Après un changement de mode, seul le refus peut libérer l'échéance simulée.
+        if (mode != Mode.SIMULATION && resultat != StatutPaiement.ECHOUE) {
+            throw new ForbiddenOperationException("La simulation est désactivée. Clôture cette tentative pour pouvoir réessayer.");
+        }
         return appliquerStatut(paiement, resultat);
     }
 
     @Override
     @Transactional
-    public PaiementResponse actualiserKonnect(UUID id, UUID callerId) {
-        return verifierKonnect(chargerPourConfirmation(id, callerId, Mode.KONNECT));
+    public PaiementResponse actualiserPrestataire(UUID id, UUID callerId) {
+        if (mode != Mode.KONNECT && mode != Mode.STRIPE) {
+            throw new ForbiddenOperationException("Aucun prestataire actif");
+        }
+        return verifierPrestataire(chargerPourConfirmation(id, callerId, mode), mode);
+    }
+
+    @Override
+    @Transactional
+    public void notifierStripe(String payload, String signature) {
+        if (mode != Mode.STRIPE) throw new ForbiddenOperationException("Stripe désactivé");
+        stripe.referenceSignee(payload, signature)
+                .flatMap(paiementRepository::findByReferencePrestataire)
+                .ifPresent(paiement -> verifierPrestataire(paiement, Mode.STRIPE));
     }
 
     @Override
@@ -159,25 +178,27 @@ public class PaiementServiceImpl implements IPaiementService {
     public void notifierKonnect(String reference) {
         Paiement paiement = paiementRepository.findByReferencePrestataire(reference)
                 .orElseThrow(() -> new ResourceNotFoundException("Paiement", reference));
-        verifierKonnect(paiement);
+        verifierPrestataire(paiement, Mode.KONNECT);
     }
 
     private Paiement chargerPourConfirmation(UUID id, UUID callerId, Mode attendu) {
         Paiement paiement = paiementRepository.findForUpdateById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Paiement", id));
-        if (mode != attendu || !attendu.name().equals(paiement.getModePaiement())
+        if (!attendu.name().equals(paiement.getModePaiement())
                 || !callerId.equals(paiement.getPayeurId())) {
             throw new ForbiddenOperationException("Confirmation interdite");
         }
         return paiement;
     }
 
-    private PaiementResponse verifierKonnect(Paiement paiement) {
-        if (mode != Mode.KONNECT || !Mode.KONNECT.name().equals(paiement.getModePaiement())) {
-            throw new ForbiddenOperationException("Konnect Sandbox désactivé");
+    private PaiementResponse verifierPrestataire(Paiement paiement, Mode attendu) {
+        if (mode != attendu || !attendu.name().equals(paiement.getModePaiement())) {
+            throw new ForbiddenOperationException("Prestataire incorrect");
         }
-        StatutPaiement statut = paiement.getStatut() == StatutPaiement.EN_ATTENTE
-                ? konnect.verifier(paiement) : paiement.getStatut();
+        StatutPaiement statut = paiement.getStatut();
+        if (statut == StatutPaiement.EN_ATTENTE) {
+            statut = attendu == Mode.STRIPE ? stripe.verifier(paiement) : konnect.verifier(paiement);
+        }
         return appliquerStatut(paiement, statut);
     }
 
@@ -188,7 +209,7 @@ public class PaiementServiceImpl implements IPaiementService {
             return PaiementResponse.from(paiement, recuExistant);
         }
         if (paiement.getStatut() == statut || paiement.getStatut() == StatutPaiement.ECHOUE) {
-            return PaiementResponse.from(paiement, null);
+            return PaiementResponse.from(paiement, null, paiement.getPayeurId());
         }
 
         paiement.setStatut(statut);
@@ -211,7 +232,7 @@ public class PaiementServiceImpl implements IPaiementService {
     public PaiementResponse getPaiement(UUID paiementId, UUID callerId, boolean isAdmin) {
         Paiement paiement = chargerEtVerifierAcces(paiementId, callerId, isAdmin);
         RecuPaiement recu = recuRepository.findByPaiementId(paiement.getId()).orElse(null);
-        return PaiementResponse.from(paiement, recu);
+        return reponseHistorique(paiement, recu, callerId);
     }
 
     @Override
@@ -230,8 +251,16 @@ public class PaiementServiceImpl implements IPaiementService {
         }
 
         return paiements.stream()
-                .map(p -> PaiementResponse.from(p, recuRepository.findByPaiementId(p.getId()).orElse(null)))
+                .map(p -> reponseHistorique(p, recuRepository.findByPaiementId(p.getId()).orElse(null), callerId))
                 .toList();
+    }
+
+    private PaiementResponse reponseHistorique(Paiement paiement, RecuPaiement recu, UUID callerId) {
+        boolean simulationACloturer = mode != Mode.SIMULATION
+                && Mode.SIMULATION.name().equals(paiement.getModePaiement())
+                && paiement.getStatut() == StatutPaiement.EN_ATTENTE
+                && callerId.equals(paiement.getPayeurId());
+        return PaiementResponse.from(paiement, recu, callerId, simulationACloturer);
     }
 
     @Override

@@ -21,9 +21,19 @@ public record PaiementResponse(
         StatutPaiement statut,
         RecuPaiementResponse recu,
         String modePaiement,
-        String urlPaiement
+        String urlPaiement,
+        BigDecimal montantStripeEur,
+        boolean simulationACloturer
 ) {
     public static PaiementResponse from(Paiement p, RecuPaiement recu) {
+        return from(p, recu, null);
+    }
+
+    public static PaiementResponse from(Paiement p, RecuPaiement recu, UUID callerId) {
+        return from(p, recu, callerId, false);
+    }
+
+    public static PaiementResponse from(Paiement p, RecuPaiement recu, UUID callerId, boolean simulationACloturer) {
         return new PaiementResponse(
                 p.getId(),
                 p.getContratId(),
@@ -36,7 +46,10 @@ public record PaiementResponse(
                 p.getStatut(),
                 recu != null ? RecuPaiementResponse.from(recu) : null,
                 p.getModePaiement(),
-                p.getStatut() == StatutPaiement.EN_ATTENTE ? p.getUrlPaiement() : null
+                p.getStatut() == StatutPaiement.EN_ATTENTE && p.getPayeurId().equals(callerId)
+                        ? p.getUrlPaiement() : null,
+                p.getMontantStripeEur(),
+                simulationACloturer
         );
     }
 }

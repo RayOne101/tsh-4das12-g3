@@ -31,6 +31,10 @@ class KonnectSandboxTest {
                 var data = new ObjectMapper().readTree(body);
                 assertThat(data.path("amount").longValue()).isEqualTo(620125);
                 assertThat(data.path("token").asText()).isEqualTo("TND");
+                assertThat(data.path("acceptedPaymentMethods").size()).isOne();
+                assertThat(data.path("acceptedPaymentMethods").get(0).asText()).isEqualTo("bank_card");
+                assertThat(data.path("addPaymentFeesToAmount").asBoolean(true)).isFalse();
+                assertThat(data.path("checkoutForm").asBoolean(true)).isFalse();
                 assertThat(data.path("orderId").asText()).isEqualTo(paiement.getId().toString());
                 assertThat(data.path("receiverWalletId").asText()).isEqualTo("wallet-test");
             } else {
@@ -41,6 +45,17 @@ class KonnectSandboxTest {
             return response;
         });
         return new KonnectSandbox(builder, "cle-test", "wallet-test", "");
+    }
+
+    @Test
+    void configurationIncompleteNeContactePasKonnect() {
+        var builder = RestClient.builder().requestInterceptor((request, body, execution) -> {
+            throw new AssertionError("Aucun appel externe attendu");
+        });
+        var client = new KonnectSandbox(builder, "", "wallet-test", "");
+        assertThatThrownBy(() -> client.initialiser(paiement))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
     }
 
     @Test

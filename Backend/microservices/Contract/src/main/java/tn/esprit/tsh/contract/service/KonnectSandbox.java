@@ -14,6 +14,7 @@ import tn.esprit.tsh.contract.exception.ConflictException;
 
 import java.net.URI;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -40,12 +41,16 @@ public class KonnectSandbox {
     }
 
     public void initialiser(Paiement paiement) {
-        if (!configured) throw indisponible();
+        verifierConfiguration();
         Map<String, Object> body = new HashMap<>();
         body.put("receiverWalletId", wallet);
         body.put("token", "TND");
         body.put("amount", millimes(paiement));
         body.put("type", "immediate");
+        body.put("acceptedPaymentMethods", List.of("bank_card"));
+        body.put("addPaymentFeesToAmount", false);
+        body.put("checkoutForm", false);
+        body.put("description", "TSH - Paiement de test par carte");
         body.put("orderId", paiement.getId().toString());
         if (!webhook.isBlank()) {
             body.put("webhook", webhook);
@@ -69,7 +74,7 @@ public class KonnectSandbox {
     }
 
     public StatutPaiement verifier(Paiement paiement) {
-        if (!configured) throw indisponible();
+        verifierConfiguration();
         JsonNode result;
         try {
             result = client.get().uri("/payments/{id}", paiement.getReferencePrestataire())
@@ -100,6 +105,13 @@ public class KonnectSandbox {
             case "expired", "failed", "canceled" -> StatutPaiement.ECHOUE;
             default -> throw indisponible();
         };
+    }
+
+    private void verifierConfiguration() {
+        if (!configured) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Konnect Sandbox n’est pas configuré. Vérifie la clé de test et le portefeuille sur le serveur.");
+        }
     }
 
     private boolean montantExact(JsonNode valeur, long attendu) {

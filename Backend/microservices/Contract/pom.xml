@@ -80,6 +80,12 @@
             <optional>true</optional>
         </dependency>
 
+        <dependency>
+            <groupId>com.stripe</groupId>
+            <artifactId>stripe-java</artifactId>
+            <version>35.0.0</version>
+        </dependency>
+
         <!-- MinIO S3 & Generation PDF -->
         <dependency>
             <groupId>io.minio</groupId>

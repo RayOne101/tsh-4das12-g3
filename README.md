@@ -113,8 +113,10 @@ Toutes les briques du projet sont centralisées et accessibles via des ports dé
 | 🟢 | **MinIO S3 API** | `9000` | `http://localhost:9000` | Endpoint API compatible Amazon S3 | `minioadmin` / `minioadmin` |
 | 🟢 | **PostgreSQL (Docker)**| `5433` | `localhost:5433` | Base de données principale (`tsh_users`, `keycloak`) | `postgres` / `postgres` |
 | 🟢 | **PgWeb (DB Viewer)** | `8082` | [http://localhost:8082](http://localhost:8082) | Interface visuelle de consultation de `tsh_users` | Déjà connecté |
-| 🟢 | **PgWeb (Keycloak DB)**| `8086` | [http://localhost:8086](http://localhost:8086) | Interface de consultation de la base `keycloak` | Déjà connecté |
 | 🟢 | **Apache Kafka** | `9092` | `localhost:9092` | Broker d'événements asynchrones (mode KRaft) | — |
+| 🟢 | **Kafka UI** | `8088` | [http://localhost:8088](http://localhost:8088) | Tableau de bord web Kafka (visualisation des topics et messages) | — |
+| 🟢 | **Grafana** | `3000` | [http://localhost:3000](http://localhost:3000) | **Tableau de bord central** : état services, métriques JVM, latence HTTP, BDD | `admin` / `admin` |
+| 🟢 | **Prometheus** | `9090` | [http://localhost:9090](http://localhost:9090) | Collecte des métriques de tous les microservices (source de Grafana) | — |
 | ⚪ | **Housing Service** | `8763` | `http://localhost:8763` | Gestion des annonces immobilières et favoris | — |
 | ⚪ | **Colocation Service**| `8764` | `http://localhost:8764` | Matching de colocataires & profils de vie | — |
 | ⚪ | **Contract Service** | `8765` | `http://localhost:8765` | Baux numériques, PDF et quittances | — |
@@ -174,42 +176,87 @@ tsh-4das12-g3/
 - Le service `User` publie des événements sur le topic `user-events` (ex: `USER_CREATED`, `USER_UPDATED`).
 - Permet aux services comme `Communication` d'envoyer des notifications sans couplage fort.
 
-### 3. 📊 Traçabilité Distribuée (Zipkin & Micrometer)
-- Chaque requête entrante reçoit un `traceId` unique via l'API Gateway.
-- L'en-tête de traçage est propagé vers les microservices.
-- Accessible en temps réel sur [http://localhost:9411](http://localhost:9411) pour diagnostiquer la latence et les erreurs.
+### 3. 📊 Observabilité & Supervision (Grafana, Prometheus, Zipkin)
+- **Grafana (`http://localhost:3000`, `admin`/`admin`)** : Tableau de bord central préconfiguré (`TSH — Centre de Supervision Microservices`) regroupant l'état `UP`/`OFF` des services, les métriques RED (débit HTTP, erreurs 5xx, latence P95), le pool PostgreSQL HikariCP, les événements Kafka et la JVM.
+- **Prometheus (`http://localhost:9090`)** : Collecte automatique des métriques `/actuator/prometheus` de tous les microservices.
+- **Zipkin (`http://localhost:9411`)** : Traçage distribué (`traceId` unique propagé de la Gateway vers les microservices) pour diagnostiquer la latence et les erreurs.
 
 ### 4. 🗄️ Stockage d'Objets (MinIO S3)
 Quatre buckets pré-configurés :
-- `tsh-avatars` : Photos de profil des utilisateurs.
+- `tsh-avatars` : Photos de profil des utilisateurs (obligatoire à l'inscription).
 - `tsh-housing` : Photos des annonces d'appartements et colocations.
 - `tsh-marketplace` : Photos des meubles d'occasion.
 - `tsh-contracts` : Fichiers PDF des baux signés.
 
 ---
 
+## 🔌 Routes Gateway & Endpoints User Service
+
+### API Gateway (`http://localhost:8083`)
+Le Gateway résout dynamiquement les microservices via Eureka (`lb://SERVICE`) et gère le CORS (`http://localhost:5173`, `http://127.0.0.1:5173`). Il transmet le header `Authorization` aux microservices qui appliquent Spring Security.
+
+| Préfixe | Microservice cible |
+|---|---|
+| `/api/utilisateurs/**` | `lb://USER` |
+| `/api/logements/**` | `lb://HOUSING` |
+| `/api/colocations/**` | `lb://COLOCATION` |
+| `/api/contrats/**`, `/api/paiements/**` | `lb://CONTRACT` |
+| `/api/messages/**`, `/ws/**` | `lb://COMMUNICATION` |
+| `/api/avis/**` | `lb://REVIEW` |
+| `/api/meubles/**` | `lb://MARKETPLACE` |
+| `/api/transports/**` | `lb://TRANSPORT` |
+
+### Endpoints du Microservice User (`http://localhost:8762`)
+- **Swagger UI** : [http://localhost:8762/swagger-ui.html](http://localhost:8762/swagger-ui.html) (ou centralisé via [http://localhost:8083/swagger-ui.html](http://localhost:8083/swagger-ui.html))
+
+| Méthode | Route | Accès requis | Description |
+|---|---|---|---|
+| `POST` | `/api/utilisateurs/register` | Public | Inscription complète (crée le compte Keycloak, upload l'avatar obligatoire sur MinIO, enregistre en BDD et publie `USER_CREATED` sur Kafka) |
+| `GET` | `/api/utilisateurs/me` | JWT valide (`ROLE_USER` ou `ROLE_ADMIN`) | Consulter le profil connecté (auto-provisionné au premier appel) |
+| `PUT` | `/api/utilisateurs/me` | JWT valide | Mettre à jour `nom`, `email`, `telephone` |
+| `POST` | `/api/utilisateurs/me/photo` | JWT valide | Mettre à jour l'avatar (`multipart/form-data`, JPEG/PNG/WebP, 2 Mo max) |
+| `GET` | `/api/utilisateurs` | `ROLE_ADMIN` | Lister tous les utilisateurs enregistrés |
+
+---
+
 ## 🚀 Guide de Démarrage Rapide
 
-### Étape 1 : Démarrer l'infrastructure Docker
-```bash
-cd Backend
-docker compose up -d
-```
-> Vérifiez que les 7 conteneurs sont `Up` avec `docker ps`.
+### Prérequis
+- **Java 17** (JDK 17) & **Maven 3.8+** (ou celui intégré dans IntelliJ)
+- **Docker Desktop** démarré
+- **Node.js 18+** (pour le Frontend)
 
-### Étape 2 : Lancer les services Spring Boot (dans votre IDE)
-Lancer dans l'ordre :
-1. **`EurekaServerApplication`** (`Backend/infrastructure/Eureka`)
-2. **`GatewayApplication`** (`Backend/infrastructure/Gateway`)
-3. **`UserApplication`** (`Backend/microservices/User`)
+### Étape 1 : Démarrer l'infrastructure Docker & les services conteneurisés
+```powershell
+cd Backend
+docker compose up -d --build
+```
+> Lance PostgreSQL (avec création auto de `tsh_users`, `keycloak`, `tsh_contrats`, `tsh_furniture`), Keycloak, MinIO, Kafka, Zipkin, PgWeb, Prometheus, Grafana, ainsi que les microservices `Contract` (`8765`) et `Marketplace` (`8768`).
+> *(Si un membre souhaite uniquement l'infra sans `Contract`/`Marketplace` : `docker compose up -d --scale contract=0 --scale marketplace=0`.)*
+
+### Étape 2 : Lancer les services Spring Boot (dans IntelliJ IDEA, dans l'ordre)
+1. **`EurekaServerApplication`** (`Backend/infrastructure/Eureka` — port `8761`)
+2. **`GatewayApplication`** (`Backend/infrastructure/Gateway` — port `8083`)
+3. **`UserApplication`** (`Backend/microservices/User` — port `8762`)
+4. *(Optionnel si vous développez dessus en local)* Vos autres microservices (`Housing`, `Colocation`, `Communication`, `Review`, `Transport`)
+
+> **Contrat Kafka (`user-events`)** : Chaque service configure `spring.kafka.bootstrap-servers=localhost:9092` dans son propre `application.properties`. Le service `User` publie sur le topic `user-events` (`USER_CREATED`, `USER_UPDATED`) ; le service `Communication` (`8766`) peut écouter ce topic via `@KafkaListener(topics = "user-events", groupId = "communication-service-group")` pour déclencher les notifications.
 
 ### Étape 3 : Lancer le Frontend
-```bash
+Vérifiez `Frontend/.env` (`VITE_KEYCLOAK_URL=http://localhost:8085`, `VITE_KEYCLOAK_REALM=tsh`, `VITE_KEYCLOAK_CLIENT_ID=tsh-web`, `VITE_KEYCLOAK_ADMIN_CLIENT_ID=tsh-admin-web`, `VITE_USE_MOCKS=false`), puis :
+```powershell
 cd Frontend
 npm install
 npm run dev
 ```
 Rendez-vous sur [http://localhost:5173](http://localhost:5173).
+
+### Étape 4 : Exécuter les Tests Automatisés (User Service)
+```powershell
+cd Backend/microservices/User
+mvn test
+```
+> Les **18 tests** (unitaires + intégration H2/MockMvc) doivent afficher `BUILD SUCCESS`.
 
 ---
 

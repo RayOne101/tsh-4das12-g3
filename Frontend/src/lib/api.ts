@@ -1,6 +1,10 @@
+/**
+ * Client API partagé pour les fonctionnalités connectées à la Gateway.
+ */
+import type { AccountRole } from './data'
 import { loadTokens, storeTokens } from './oidc'
 
-const API_URL = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/$/, '')
+const API_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 
 export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== 'false'
 
@@ -23,19 +27,46 @@ export interface Profile {
   nom: string
   email: string
   telephone: string | null
-  role: 'ROLE_USER' | 'ROLE_ADMIN'
+  role: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_PROPRIETAIRE' | 'ROLE_TRANSPORTEUR'
   verifie: boolean
   photoUrl: string | null
 }
 
-async function apiResponse(path: string, init: RequestInit = {}) {
+export class ApiError extends Error {
+  constructor(message: string, readonly fields: Record<string, string> = {}, readonly status?: number) {
+    super(message)
+  }
+}
+
+async function apiResponse(path: string, init: RequestInit = {}, authenticated = true): Promise<Response> {
   const headers = new Headers(init.headers)
-  const token = currentAccessToken()
+  const token = authenticated ? currentAccessToken() : null
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers })
+  const controller = new AbortController()
+  const timeoutMs = 30000
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
+  const onAbort = () => controller.abort()
+  if (init.signal) {
+    if (init.signal.aborted) controller.abort()
+    else init.signal.addEventListener('abort', onAbort, { once: true })
+  }
+
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...init, headers, signal: controller.signal })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError("La requête a expiré. Vérifiez votre connexion ou le serveur, puis réessayez.")
+    }
+    throw err
+  } finally {
+    window.clearTimeout(timeoutId)
+    if (init.signal) init.signal.removeEventListener('abort', onAbort)
+  }
+
   if (!response.ok) {
-    if (response.status === 401) {
+    if (response.status === 401 && token && token === currentAccessToken()) {
       // Jeton expiré ou non valide : réinitialise la session et redirige vers la page d'expiration
       storeTokens(null)
       setAccessToken(null)
@@ -46,20 +77,23 @@ async function apiResponse(path: string, init: RequestInit = {}) {
 
     // Le backend renvoie des ProblemDetail (title/detail) : on les remonte tels quels.
     let message = `API ${response.status}`
+    let fields: Record<string, string> = {}
     try {
-      const problem = (await response.json()) as { title?: string; detail?: string }
+      const problem = (await response.json()) as { title?: string; detail?: string; errors?: Record<string, string> }
       message = problem.detail ?? problem.title ?? message
+      fields = problem.errors ?? {}
     } catch {
       // reponse sans corps JSON
     }
-    throw new Error(message)
+    throw new ApiError(message, fields, response.status)
   }
   return response
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await apiResponse(path, init)
-  return response.json()
+export async function apiFetch<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+  const response = await apiResponse(path, init, authenticated)
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
 }
 
 export interface NouveauBail {
@@ -130,6 +164,47 @@ export const contratsApi = {
   },
 }
 
+export interface TransportProfileInput {
+  name: string
+  phone: string
+  city: string
+  zones: string
+  vehicle: string
+  capacity: number
+  baseRate: number
+  availability: string
+  helperIncluded: boolean
+  description: string
+}
+
+export type TransportProfile = Omit<TransportProfileInput, 'phone'> & {
+  id: string
+  phone?: string
+  active: boolean
+}
+
+export function searchTransportProfiles(filters: URLSearchParams, signal: AbortSignal) {
+  return apiFetch<TransportProfile[]>(`/transports/profils?${filters}`, { signal }, false)
+}
+
+export async function getOwnTransportProfile(signal?: AbortSignal) {
+  const profile = await apiFetch<TransportProfile | null | undefined>('/transports/mon-profil', { signal })
+  return profile ?? null
+}
+
+export function saveTransportProfile(input: TransportProfileInput, existing: boolean) {
+  return apiFetch<TransportProfile>(existing ? '/transports/mon-profil' : '/transports/profils', {
+    method: existing ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export async function deactivateTransportProfile() {
+  await apiFetch<void>('/transports/mon-profil', { method: 'DELETE' })
+  return null
+}
+
 export function getProfile() {
   return apiFetch<Profile>('/utilisateurs/me')
 }
@@ -156,13 +231,289 @@ export function uploadAvatar(file: File) {
 }
 
 /**
- * Après inscription Keycloak, enregistre le profil dans le microservice User.
- * Appelé une seule fois depuis la page Onboarding.
+ * Crée le compte Keycloak, enregistre le rôle choisi et stocke la photo de profil sur MinIO.
  */
+export function registerAccount(params: ProfileUpdate & { password: string; file: File; role?: AccountRole }) {
+  const body = new FormData()
+  body.append('nom', params.nom)
+  body.append('email', params.email)
+  if (params.telephone) body.append('telephone', params.telephone)
+  body.append('password', params.password)
+  body.append('file', params.file)
+  if (params.role && params.role !== 'student') body.append('role', params.role)
+
+  return apiFetch<Profile>('/utilisateurs/register', { method: 'POST', body }, false)
+}
+
+/** Enregistre le profil après une inscription effectuée dans Keycloak. */
 export function registerProfile(nom: string, email: string, telephone: string | null) {
-  return apiFetch<Profile>('/utilisateurs/me', {
+  return updateProfile({ nom, email, telephone })
+}
+
+// ─── Marketplace (Meubles) ────────────────────────────────────────────────────
+
+export type CategorieMeuble =
+  | 'SALON'
+  | 'CHAMBRE'
+  | 'BUREAU'
+  | 'CUISINE'
+  | 'RANGEMENT'
+  | 'ELECTROMENAGER'
+  | 'DECO'
+
+export type TypeOffre = 'VENTE' | 'DON' | 'ECHANGE'
+export type EtatMeuble = 'NEUF' | 'TRES_BON_ETAT' | 'BON_ETAT'
+export type StatutMeuble = 'ACTIVE' | 'RESERVEE' | 'VENDUE' | 'RETIREE'
+
+export interface AnnonceMeuble {
+  id: string
+  vendeurId: string
+  vendeurNom: string
+  vendeurVerifie?: boolean
+  titre: string
+  description: string | null
+  categorie: CategorieMeuble
+  typeOffre: TypeOffre
+  echangeContre: string | null
+  etat: EtatMeuble
+  prix: number
+  ville: string
+  photoUrl: string | null
+  statut: StatutMeuble
+  datePublication: string
+}
+
+export interface AnnonceMeublePayload {
+  titre: string
+  description: string | null
+  categorie: CategorieMeuble
+  typeOffre: TypeOffre
+  echangeContre: string | null
+  etat: EtatMeuble
+  prix: number
+  ville: string
+}
+
+export function listAnnoncesMeubles() {
+  return apiFetch<AnnonceMeuble[]>('/meubles/annonces')
+}
+
+export function listMesAnnoncesMeubles() {
+  return apiFetch<AnnonceMeuble[]>('/meubles/annonces/me')
+}
+
+export function getAnnonceMeuble(id: string) {
+  return apiFetch<AnnonceMeuble>(`/meubles/annonces/${id}`)
+}
+
+export function createAnnonceMeuble(body: AnnonceMeublePayload) {
+  return apiFetch<AnnonceMeuble>('/meubles/annonces', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function createAnnonceMeubleWithPhoto(body: AnnonceMeublePayload, file: File) {
+  const form = new FormData()
+  form.append('titre', body.titre)
+  if (body.description) form.append('description', body.description)
+  form.append('categorie', body.categorie)
+  form.append('typeOffre', body.typeOffre)
+  if (body.echangeContre) form.append('echangeContre', body.echangeContre)
+  form.append('etat', body.etat)
+  form.append('prix', String(body.prix))
+  form.append('ville', body.ville)
+  form.append('file', file)
+  return apiFetch<AnnonceMeuble>('/meubles/annonces/avec-photo', {
+    method: 'POST',
+    body: form,
+  })
+}
+
+export function updateAnnonceMeuble(id: string, body: AnnonceMeublePayload) {
+  return apiFetch<AnnonceMeuble>(`/meubles/annonces/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ nom, email, telephone }),
+    body: JSON.stringify(body),
   })
+}
+
+export function deleteAnnonceMeuble(id: string) {
+  return apiFetch<void>(`/meubles/annonces/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+export function uploadAnnonceMeublePhoto(id: string, file: File) {
+  const body = new FormData()
+  body.append('file', file)
+  return apiFetch<AnnonceMeuble>(`/meubles/annonces/${id}/photo`, {
+    method: 'POST',
+    body,
+  })
+}
+
+export function updateAnnonceMeubleStatut(
+  id: string,
+  statut: Exclude<StatutMeuble, 'RETIREE'>,
+) {
+  return apiFetch<AnnonceMeuble>(`/meubles/annonces/${id}/statut`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ statut }),
+  })
+}
+
+export type StatutDemande = 'EN_ATTENTE' | 'ACCEPTEE' | 'REFUSEE' | 'ANNULEE'
+
+export interface DemandeMeuble {
+  id: string
+  annonceId: string
+  annonceTitre: string
+  annoncePhotoUrl: string | null
+  vendeurId: string
+  vendeurNom: string
+  demandeurId: string
+  demandeurNom: string
+  prixPropose: number | null
+  message: string
+  statut: StatutDemande
+  dateCreation: string
+}
+
+export interface DemandeMeublePayload {
+  prixPropose: number | null
+  message: string
+}
+
+export function createDemandeMeuble(annonceId: string, body: DemandeMeublePayload) {
+  return apiFetch<DemandeMeuble>(`/meubles/annonces/${annonceId}/demandes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function listDemandesEnvoyees() {
+  return apiFetch<DemandeMeuble[]>('/meubles/demandes/envoyees')
+}
+
+export function listDemandesRecues() {
+  return apiFetch<DemandeMeuble[]>('/meubles/demandes/recues')
+}
+
+export function accepterDemandeMeuble(demandeId: string) {
+  return apiFetch<DemandeMeuble>(`/meubles/demandes/${demandeId}/accepter`, {
+    method: 'PATCH',
+  })
+}
+
+export function refuserDemandeMeuble(demandeId: string) {
+  return apiFetch<DemandeMeuble>(`/meubles/demandes/${demandeId}/refuser`, {
+    method: 'PATCH',
+  })
+}
+
+export function annulerDemandeMeuble(demandeId: string) {
+  return apiFetch<DemandeMeuble>(`/meubles/demandes/${demandeId}/annuler`, {
+    method: 'PATCH',
+  })
+}
+
+export type MethodePaiement =
+  | 'CARTE_BANCAIRE'
+  | 'D17'
+  | 'FLOUCI'
+  | 'PAIEMENT_A_LA_LIVRAISON'
+
+export type StatutPaiement = 'PAYE' | 'EN_ATTENTE_LIVRAISON' | 'ANNULE'
+
+export interface PaiementRequest {
+  methode: MethodePaiement
+  titulaireCarte?: string | null
+  numeroCarte?: string | null
+  expirationCarte?: string | null
+  cvv?: string | null
+  adresseLivraison?: string | null
+}
+
+export interface PaiementResponse {
+  id: string
+  annonceId: string
+  annonceTitre: string
+  annoncePhotoUrl: string | null
+  vendeurId: string
+  vendeurNom: string
+  acheteurId: string
+  acheteurNom: string
+  montant: number
+  methode: MethodePaiement
+  referenceTransaction: string
+  carteMasquee: string | null
+  adresseLivraison: string | null
+  statut: StatutPaiement
+  datePaiement: string
+}
+
+export function payerAnnonceMeuble(annonceId: string, body: PaiementRequest) {
+  return apiFetch<PaiementResponse>(`/meubles/annonces/${annonceId}/payer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function listMesAchatsMeubles() {
+  return apiFetch<PaiementResponse[]>('/meubles/paiements/achats')
+}
+
+export function listMesVentesMeubles() {
+  return apiFetch<PaiementResponse[]>('/meubles/paiements/ventes')
+}
+
+export interface MessageMeuble {
+  id: string
+  annonceId: string
+  annonceTitre: string
+  expediteurId: string
+  expediteurNom: string
+  destinataireId: string
+  destinataireNom: string
+  contenu: string
+  dateEnvoi: string
+}
+
+export interface DiscussionSummary {
+  annonceId: string
+  annonceTitre: string
+  annoncePhotoUrl: string | null
+  typeOffre: TypeOffre
+  interlocuteurId: string
+  interlocuteurNom: string
+  dernierMessage: string
+  dateDernierMessage: string
+  jeSuisVendeur: boolean
+}
+
+export function envoyerMessageMeuble(
+  annonceId: string,
+  body: { destinataireId?: string; destinataireNom?: string; contenu: string },
+) {
+  return apiFetch<MessageMeuble>(`/meubles/annonces/${annonceId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function listConversationMeuble(annonceId: string, interlocuteurId?: string) {
+  const qs = interlocuteurId
+    ? `?interlocuteurId=${encodeURIComponent(interlocuteurId)}`
+    : ''
+  return apiFetch<MessageMeuble[]>(`/meubles/annonces/${annonceId}/messages${qs}`)
+}
+
+export function listMesDiscussionsMeubles() {
+  return apiFetch<DiscussionSummary[]>('/meubles/discussions')
 }

@@ -2,6 +2,9 @@ package tn.esprit.tsh.user.service;
 
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,6 +21,7 @@ import java.util.UUID;
 @Service
 public class MediaStorageService {
 
+    private static final Logger LOG = LoggerFactory.getLogger(MediaStorageService.class);
     private static final long MAX_SIZE_BYTES = 2L * 1024 * 1024;
     private static final Map<String, String> ALLOWED_TYPES = Map.of(
             "image/jpeg", "jpg",
@@ -36,10 +40,10 @@ public class MediaStorageService {
         this.publicUrl = publicUrl;
     }
 
-    /** Televerse une photo de profil et renvoie l'URL a enregistrer sur l'utilisateur. */
-    public String uploadAvatar(String keycloakId, MultipartFile file) {
+    /** Valide la presence, la taille et le type MIME d'une photo avant upload. */
+    public String validateAvatar(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier image manquant");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Photo de profil obligatoire");
         }
         if (file.getSize() > MAX_SIZE_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image trop lourde (2 Mo maximum)");
@@ -48,6 +52,12 @@ public class MediaStorageService {
         if (extension == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non supporte (jpeg, png, webp)");
         }
+        return extension;
+    }
+
+    /** Televerse une photo de profil et renvoie l'URL a enregistrer sur l'utilisateur. */
+    public String uploadAvatar(String keycloakId, MultipartFile file) {
+        String extension = validateAvatar(file);
 
         // Nom genere cote serveur : on ne fait jamais confiance au nom envoye par le client.
         String objectKey = "avatars/" + keycloakId + "/" + UUID.randomUUID() + "." + extension;
@@ -64,5 +74,20 @@ public class MediaStorageService {
         }
 
         return publicUrl + "/" + bucket + "/" + objectKey;
+    }
+
+    void deleteAvatar(String photoUrl) {
+        String urlPrefix = publicUrl + "/" + bucket + "/";
+        if (!photoUrl.startsWith(urlPrefix + "avatars/")) {
+            return;
+        }
+        try {
+            minioClient.removeObject(RemoveObjectArgs.builder()
+                    .bucket(bucket)
+                    .object(photoUrl.substring(urlPrefix.length()))
+                    .build());
+        } catch (Exception e) {
+            LOG.warn("Impossible de supprimer la photo d'un compte incomplet", e);
+        }
     }
 }

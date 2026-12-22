@@ -18,19 +18,19 @@ public class GatewayApplication {
     @Bean
     public RouteLocator gatewayRoutes(RouteLocatorBuilder builder) {
         return builder.routes()
-                // Microservice User (Profil, roles, admin)
+                // Microservice User (Profil, inscription, liste admin)
                 .route("user-service", r -> r
-                        .path("/api/utilisateurs/**", "/api/users/**", "/api/admin/**")
+                        .path("/api/utilisateurs/**")
                         .uri("lb://USER"))
 
                 // Microservice Housing (Annonces logements, recherche, favoris)
                 .route("housing-service", r -> r
-                        .path("/api/logements/**", "/api/housing/**")
+                        .path("/api/logements/**")
                         .uri("lb://HOUSING"))
 
                 // Microservice Colocation (Annonces colocation, profils colocataires, matching)
                 .route("colocation-service", r -> r
-                        .path("/api/colocations/**", "/api/colocation/**")
+                        .path("/api/colocations/**")
                         .uri("lb://COLOCATION"))
 
                 // Microservice Contract (Contrats de bail, generation PDF, paiements)
@@ -40,22 +40,22 @@ public class GatewayApplication {
 
                 // Microservice Communication (Messagerie instantanee, notifications)
                 .route("communication-service", r -> r
-                        .path("/api/messages/**", "/api/communication/**", "/ws/**")
+                        .path("/api/messages/**", "/ws/**")
                         .uri("lb://COMMUNICATION"))
 
                 // Microservice Review (Avis, notes, reclamations)
                 .route("review-service", r -> r
-                        .path("/api/avis/**", "/api/reviews/**")
+                        .path("/api/avis/**")
                         .uri("lb://REVIEW"))
 
                 // Microservice Marketplace (Meubles d'occasion)
                 .route("marketplace-service", r -> r
-                        .path("/api/meubles/**", "/api/marketplace/**")
+                        .path("/api/meubles/**")
                         .uri("lb://MARKETPLACE"))
 
                 // Microservice Transport (Demenagement, transporteurs etudiants)
                 .route("transport-service", r -> r
-                        .path("/api/transports/**", "/api/transport/**", "/api/demenagement/**")
+                        .path("/api/transports/**")
                         .uri("lb://TRANSPORT"))
 
                 // Routes OpenAPI / Swagger pour le portail central Swagger UI (/swagger-ui.html)
@@ -71,3 +71,4 @@ public class GatewayApplication {
                 .build();
     }
 }
+

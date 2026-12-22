@@ -1,5 +1,6 @@
 package tn.esprit.tsh.colocation.service;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,6 +10,7 @@ import tn.esprit.tsh.colocation.entity.Annonce;
 import tn.esprit.tsh.colocation.entity.DemandeColocation;
 import tn.esprit.tsh.colocation.entity.StatutAnnonce;
 import tn.esprit.tsh.colocation.entity.StatutDemande;
+import tn.esprit.tsh.colocation.event.EvenementColocation;
 import tn.esprit.tsh.colocation.exception.BusinessRuleException;
 import tn.esprit.tsh.colocation.exception.ResourceNotFoundException;
 import tn.esprit.tsh.colocation.mapper.DemandeColocationMapper;
@@ -23,11 +25,14 @@ public class DemandeColocationServiceImpl implements IDemandeColocationService {
 
     private final DemandeColocationRepository demandeRepository;
     private final AnnonceRepository annonceRepository;
+    private final ApplicationEventPublisher evenements;
 
     public DemandeColocationServiceImpl(DemandeColocationRepository demandeRepository,
-                                        AnnonceRepository annonceRepository) {
+                                        AnnonceRepository annonceRepository,
+                                        ApplicationEventPublisher evenements) {
         this.demandeRepository = demandeRepository;
         this.annonceRepository = annonceRepository;
+        this.evenements = evenements;
     }
 
     @Override
@@ -50,6 +55,7 @@ public class DemandeColocationServiceImpl implements IDemandeColocationService {
         }
         DemandeColocation demande = DemandeColocationMapper.toEntity(dto, demandeurId);
         DemandeColocation sauvegardee = demandeRepository.save(demande);
+        evenements.publishEvent(EvenementColocation.demandeRecue(sauvegardee));
         return DemandeColocationMapper.toResponseDTO(sauvegardee);
     }
 
@@ -60,6 +66,24 @@ public class DemandeColocationServiceImpl implements IDemandeColocationService {
             throw new BusinessRuleException("Acces non autorise a cette demande", HttpStatus.FORBIDDEN);
         }
         return DemandeColocationMapper.toResponseDTO(demande);
+    }
+
+    @Override
+    public List<DemandeColocationResponseDTO> listerMesDemandes(UUID utilisateurId) {
+        return demandeRepository.findByDemandeurIdOrCibleId(utilisateurId, utilisateurId).stream()
+                .map(DemandeColocationMapper::toResponseDTO)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public DemandeColocationResponseDTO changerStatut(UUID demandeId, StatutDemande statut, UUID utilisateurId) {
+        return switch (statut) {
+            case ACCEPTEE -> accepterDemande(demandeId, utilisateurId);
+            case REFUSEE -> refuserDemande(demandeId, utilisateurId);
+            case ANNULEE -> annulerDemande(demandeId, utilisateurId);
+            case EN_ATTENTE -> throw new BusinessRuleException("Le statut EN_ATTENTE ne peut pas etre demande");
+        };
     }
 
     @Override
@@ -84,8 +108,7 @@ public class DemandeColocationServiceImpl implements IDemandeColocationService {
             throw new BusinessRuleException("Seul le cible peut accepter la demande", HttpStatus.FORBIDDEN);
         }
         verifierStatutEnAttente(demande);
-        demande.setStatut(StatutDemande.ACCEPTEE);
-        return DemandeColocationMapper.toResponseDTO(demandeRepository.save(demande));
+        return enregistrerStatut(demande, StatutDemande.ACCEPTEE);
     }
 
     @Override
@@ -96,8 +119,7 @@ public class DemandeColocationServiceImpl implements IDemandeColocationService {
             throw new BusinessRuleException("Seul le cible peut refuser la demande", HttpStatus.FORBIDDEN);
         }
         verifierStatutEnAttente(demande);
-        demande.setStatut(StatutDemande.REFUSEE);
-        return DemandeColocationMapper.toResponseDTO(demandeRepository.save(demande));
+        return enregistrerStatut(demande, StatutDemande.REFUSEE);
     }
 
     @Override
@@ -108,8 +130,14 @@ public class DemandeColocationServiceImpl implements IDemandeColocationService {
             throw new BusinessRuleException("Seul le demandeur peut annuler la demande", HttpStatus.FORBIDDEN);
         }
         verifierStatutEnAttente(demande);
-        demande.setStatut(StatutDemande.ANNULEE);
-        return DemandeColocationMapper.toResponseDTO(demandeRepository.save(demande));
+        return enregistrerStatut(demande, StatutDemande.ANNULEE);
+    }
+
+    private DemandeColocationResponseDTO enregistrerStatut(DemandeColocation demande, StatutDemande statut) {
+        demande.setStatut(statut);
+        DemandeColocation sauvegardee = demandeRepository.save(demande);
+        evenements.publishEvent(EvenementColocation.statutChange(sauvegardee));
+        return DemandeColocationMapper.toResponseDTO(sauvegardee);
     }
 
     private DemandeColocation getDemandeEntity(UUID demandeId) {

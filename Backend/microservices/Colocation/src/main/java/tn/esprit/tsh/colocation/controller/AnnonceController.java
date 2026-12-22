@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,7 +19,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Contrôleur REST exposant les annonces de colocation sous {@code /api/annonces}.
+ * Contrôleur REST exposant les annonces de colocation sous {@code /api/colocations/annonces}
+ * (l'ancien chemin {@code /api/annonces} reste accepté).
  *
  * <p>L'identité du propriétaire est systématiquement extraite du JWT
  * ({@code jwt.getSubject()}) : le demandeur n'est jamais accepté depuis le corps
@@ -26,7 +28,7 @@ import java.util.UUID;
  * ni {@code statut} (fixé à {@code ACTIVE} côté service).</p>
  */
 @RestController
-@RequestMapping("/api/annonces")
+@RequestMapping({"/api/colocations/annonces", "/api/annonces"})
 public class AnnonceController {
 
     private final IAnnonceService annonceService;
@@ -55,5 +57,11 @@ public class AnnonceController {
     public ResponseEntity<List<AnnonceResponseDTO>> listerAnnoncesActives() {
         List<AnnonceResponseDTO> annonces = annonceService.listerAnnoncesActives();
         return ResponseEntity.ok(annonces);
+    }
+
+    /** Retourne une annonce par son identifiant. */
+    @GetMapping("/{id}")
+    public ResponseEntity<AnnonceResponseDTO> getAnnonceParId(@PathVariable UUID id) {
+        return ResponseEntity.ok(annonceService.getAnnonceParId(id));
     }
 }

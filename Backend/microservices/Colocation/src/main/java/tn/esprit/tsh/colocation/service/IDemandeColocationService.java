@@ -2,6 +2,7 @@ package tn.esprit.tsh.colocation.service;
 
 import tn.esprit.tsh.colocation.dto.DemandeColocationRequestDTO;
 import tn.esprit.tsh.colocation.dto.DemandeColocationResponseDTO;
+import tn.esprit.tsh.colocation.entity.StatutDemande;
 
 import java.util.List;
 import java.util.UUID;
@@ -16,6 +17,12 @@ public interface IDemandeColocationService {
 
     /** Retourne la demande par id (accessible au demandeur ou au cible), sinon lève ResourceNotFoundException. */
     DemandeColocationResponseDTO getDemandeParId(UUID id, UUID utilisateurId);
+
+    /** Retourne toutes les demandes de l'utilisateur, envoyées et reçues. */
+    List<DemandeColocationResponseDTO> listerMesDemandes(UUID utilisateurId);
+
+    /** Accepte, refuse ou annule la demande selon le statut fourni. */
+    DemandeColocationResponseDTO changerStatut(UUID demandeId, StatutDemande statut, UUID utilisateurId);
 
     /** Retourne les demandes envoyées par l'utilisateur. */
     List<DemandeColocationResponseDTO> listerDemandesEnvoyees(UUID demandeurId);

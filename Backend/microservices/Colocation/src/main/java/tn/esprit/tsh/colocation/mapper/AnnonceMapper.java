@@ -34,7 +34,7 @@ public class AnnonceMapper {
         annonce.setTitre(dto.getTitre());
         annonce.setVille(dto.getVille());
         annonce.setLoyer(dto.getLoyer());
-        annonce.setMeuble(dto.getMeuble());
+        annonce.setMeuble(Boolean.TRUE.equals(dto.getMeuble()));
         annonce.setTypeAnnonce(dto.getTypeAnnonce());
         annonce.setStatut(StatutAnnonce.ACTIVE);
         annonce.setUtilisateurId(utilisateurId);

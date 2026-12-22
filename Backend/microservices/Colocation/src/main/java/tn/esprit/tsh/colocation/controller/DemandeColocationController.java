@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -14,20 +15,22 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tn.esprit.tsh.colocation.dto.DemandeColocationRequestDTO;
 import tn.esprit.tsh.colocation.dto.DemandeColocationResponseDTO;
+import tn.esprit.tsh.colocation.dto.StatutDemandeRequestDTO;
 import tn.esprit.tsh.colocation.service.IDemandeColocationService;
 
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Contrôleur REST exposant les demandes de colocation sous {@code /api/demandes}.
+ * Contrôleur REST exposant les demandes de colocation sous {@code /api/colocations/demandes}
+ * (l'ancien chemin {@code /api/demandes} reste accepté).
  *
  * <p>L'identité de l'utilisateur connecté est systématiquement extraite du JWT
  * ({@code jwt.getSubject()}) : le demandeur et le cible ne sont jamais acceptés
  * depuis le corps de la requête.</p>
  */
 @RestController
-@RequestMapping("/api/demandes")
+@RequestMapping({"/api/colocations/demandes", "/api/demandes"})
 public class DemandeColocationController {
 
     private final IDemandeColocationService demandeService;
@@ -53,6 +56,23 @@ public class DemandeColocationController {
             @AuthenticationPrincipal Jwt jwt) {
         UUID utilisateurId = UUID.fromString(jwt.getSubject());
         return ResponseEntity.ok(demandeService.getDemandeParId(id, utilisateurId));
+    }
+
+    /** Liste toutes les demandes de l'utilisateur connecté, envoyées et reçues. */
+    @GetMapping
+    public ResponseEntity<List<DemandeColocationResponseDTO>> listerMesDemandes(
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(demandeService.listerMesDemandes(UUID.fromString(jwt.getSubject())));
+    }
+
+    /** Accepte ou refuse la demande (cible), ou l'annule (demandeur). */
+    @PatchMapping("/{id}/statut")
+    public ResponseEntity<DemandeColocationResponseDTO> changerStatut(
+            @PathVariable UUID id,
+            @Valid @RequestBody StatutDemandeRequestDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID utilisateurId = UUID.fromString(jwt.getSubject());
+        return ResponseEntity.ok(demandeService.changerStatut(id, dto.getStatut(), utilisateurId));
     }
 
     /** Liste les demandes envoyées par l'utilisateur connecté. */

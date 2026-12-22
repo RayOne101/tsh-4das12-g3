@@ -1,10 +1,13 @@
 package tn.esprit.tsh.colocation.service;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tn.esprit.tsh.colocation.dto.AnnonceRequestDTO;
 import tn.esprit.tsh.colocation.dto.AnnonceResponseDTO;
 import tn.esprit.tsh.colocation.entity.Annonce;
 import tn.esprit.tsh.colocation.entity.StatutAnnonce;
+import tn.esprit.tsh.colocation.event.EvenementColocation;
 import tn.esprit.tsh.colocation.exception.ResourceNotFoundException;
 import tn.esprit.tsh.colocation.mapper.AnnonceMapper;
 import tn.esprit.tsh.colocation.repository.AnnonceRepository;
@@ -16,15 +19,19 @@ import java.util.UUID;
 public class AnnonceServiceImpl implements IAnnonceService {
 
     private final AnnonceRepository annonceRepository;
+    private final ApplicationEventPublisher evenements;
 
-    public AnnonceServiceImpl(AnnonceRepository annonceRepository) {
+    public AnnonceServiceImpl(AnnonceRepository annonceRepository, ApplicationEventPublisher evenements) {
         this.annonceRepository = annonceRepository;
+        this.evenements = evenements;
     }
 
     @Override
+    @Transactional
     public AnnonceResponseDTO creerAnnonce(AnnonceRequestDTO dto, UUID utilisateurId) {
         Annonce annonce = AnnonceMapper.toEntity(dto, utilisateurId);
         Annonce sauvegardee = annonceRepository.save(annonce);
+        evenements.publishEvent(EvenementColocation.annoncePubliee(sauvegardee));
         return AnnonceMapper.toResponseDTO(sauvegardee);
     }
 

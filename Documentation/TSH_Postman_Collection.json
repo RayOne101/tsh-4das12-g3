@@ -323,6 +323,317 @@
           }
         }
       ]
+    },
+    {
+      "name": "5. Contrats et paiements",
+      "description": "Exécuter les deux connexions du dossier 1. Le compte étudiant joue le locataire et le compte admin le propriétaire. Les étapes 5.5 et 5.6 utilisent PAYMENT_MODE=SIMULATION. Pour WEBHOOK, utiliser les deux requêtes du dossier 6 à leur place.",
+      "item": [
+        {
+          "name": "5.1 Créer le bail",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function subject(key) {",
+                  "  const payload = pm.collectionVariables.get(key).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
+                  "  return JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='))).sub;",
+                  "}",
+                  "pm.variables.set('locataireId', subject('userToken'));",
+                  "pm.variables.set('proprietaireId', subject('adminToken'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('contratId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/contrats",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"logementId\": \"{{$guid}}\",\n  \"locataireId\": \"{{locataireId}}\",\n  \"proprietaireId\": \"{{proprietaireId}}\",\n  \"loyerMensuel\": 620.125,\n  \"depotGarantie\": 500,\n  \"dateDebut\": \"2026-09-01\",\n  \"dateFin\": \"2027-06-30\"\n}"
+            }
+          }
+        },
+        {
+          "name": "5.2 Générer le PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Bail actif', () => pm.expect(pm.response.json().statut).to.eql('ACTIF'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/contrats/{{contratId}}/generer-pdf"
+          }
+        },
+        {
+          "name": "5.3 Télécharger le bail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Document PDF', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/contrats/{{contratId}}/document"
+          }
+        },
+        {
+          "name": "5.4 Initier le loyer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('paiementId', pm.response.json().id);",
+                  "pm.collectionVariables.set('referenceTransaction', pm.response.json().referenceTransaction);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/paiements",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contratId\": \"{{contratId}}\",\n  \"typePaiement\": \"LOYER\",\n  \"montant\": 620.125\n}"
+            }
+          }
+        },
+        {
+          "name": "5.5 Simuler un succès",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Paiement validé', () => pm.expect(pm.response.json().statut).to.eql('VALIDE'));",
+                  "pm.collectionVariables.set('recuId', pm.response.json().recu.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/paiements/{{paiementId}}/simulation?resultat=VALIDE"
+          }
+        },
+        {
+          "name": "5.6 Rejouer la validation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Reçu unique', () => pm.expect(pm.response.json().recu.id).to.eql(pm.collectionVariables.get('recuId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/paiements/{{paiementId}}/simulation?resultat=VALIDE"
+          }
+        },
+        {
+          "name": "5.7 Historique du propriétaire",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Paiement visible', () => pm.expect(pm.response.json().map(p => p.id)).to.include(pm.collectionVariables.get('paiementId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/paiements?contratId={{contratId}}"
+          }
+        },
+        {
+          "name": "5.8 Télécharger le reçu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Document PDF', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/paiements/{{paiementId}}/recu"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Webhook externe (mode WEBHOOK)",
+      "description": "Utiliser la variable locale webhookSecret configurée côté serveur. Exécuter après 5.4 pour les paiements en mode WEBHOOK uniquement.",
+      "item": [
+        {
+          "name": "6.1 Valider le paiement",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Paiement validé', () => pm.expect(pm.response.json().statut).to.eql('VALIDE'));",
+                  "pm.collectionVariables.set('recuId', pm.response.json().recu.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Webhook-Secret",
+                "value": "{{webhookSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/paiements/webhook",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"referenceTransaction\": \"{{referenceTransaction}}\",\n  \"statut\": \"VALIDE\",\n  \"montant\": 620.125,\n  \"devise\": \"TND\"\n}"
+            }
+          }
+        },
+        {
+          "name": "6.2 Rejouer le webhook",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Reçu unique', () => pm.expect(pm.response.json().recu.id).to.eql(pm.collectionVariables.get('recuId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Webhook-Secret",
+                "value": "{{webhookSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/paiements/webhook",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"referenceTransaction\": \"{{referenceTransaction}}\",\n  \"statut\": \"VALIDE\",\n  \"montant\": 620.125,\n  \"devise\": \"TND\"\n}"
+            }
+          }
+        }
+      ]
     }
   ]
 }

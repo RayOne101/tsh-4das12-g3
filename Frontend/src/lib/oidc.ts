@@ -104,11 +104,12 @@ export function storeTokens(tokens: Tokens | null) {
   else localStorage.removeItem(TOKENS_KEY)
 }
 
-async function requestTokens(body: Record<string, string>, target: AuthTarget, previous?: Tokens) {
+async function requestTokens(body: Record<string, string>, target: AuthTarget, previous?: Tokens, signal?: AbortSignal) {
   const response = await fetch(endpoint('/token'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(body),
+    signal,
   })
 
   if (!response.ok) {
@@ -123,6 +124,7 @@ async function requestTokens(body: Record<string, string>, target: AuthTarget, p
   }
 
   const tokens = tokensFrom((await response.json()) as TokenResponse, target, previous)
+  signal?.throwIfAborted()
   storeTokens(tokens)
   return tokens
 }
@@ -142,7 +144,7 @@ export function signInWithPassword(target: AuthTarget, username: string, passwor
 }
 
 /** Renouvelle le jeton d'acces a partir du refresh token. */
-export async function refreshTokens(tokens: Tokens): Promise<Tokens | null> {
+export async function refreshTokens(tokens: Tokens, signal?: AbortSignal): Promise<Tokens | null> {
   if (!tokens.refreshToken) return null
 
   try {
@@ -154,24 +156,33 @@ export async function refreshTokens(tokens: Tokens): Promise<Tokens | null> {
       },
       tokens.target,
       tokens,
+      signal,
     )
   } catch {
-    storeTokens(null)
     return null
   }
 }
 
-/**
- * Termine la session Keycloak puis revient sur l'accueil. L'id_token sert de
- * `id_token_hint` : sans lui, Keycloak affiche une page de confirmation.
- */
-export function endSession(target: AuthTarget = 'student', idToken: string | null = null) {
-  storeTokens(null)
-  if (!AUTH_ENABLED) return
+/** Termine la session Keycloak en arrière-plan. */
+export async function endSession(tokens: Tokens) {
+  const body = new URLSearchParams({ client_id: CLIENT_IDS[tokens.target ?? 'student'] })
+  if (tokens.refreshToken) {
+    body.set('refresh_token', tokens.refreshToken)
+  } else if (tokens.idToken) {
+    body.set('id_token_hint', tokens.idToken)
+  } else {
+    return
+  }
 
-  const url = new URL(endpoint('/logout'))
-  url.searchParams.set('client_id', CLIENT_IDS[target])
-  url.searchParams.set('post_logout_redirect_uri', `${window.location.origin}/`)
-  if (idToken) url.searchParams.set('id_token_hint', idToken)
-  window.location.assign(url.toString())
+  const response = await fetch(endpoint('/logout'), {
+    method: 'POST',
+    body,
+    credentials: 'omit',
+    keepalive: true,
+    // Keycloak 26.0 ne renvoie pas d'en-têtes CORS pour le POST avec id_token_hint.
+    mode: tokens.refreshToken ? 'cors' : 'no-cors',
+  })
+  if (!response.ok && response.type !== 'opaque') {
+    throw new Error(`Déconnexion Keycloak (${response.status})`)
+  }
 }

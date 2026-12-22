@@ -21,6 +21,14 @@
       {
         "name": "ROLE_ADMIN",
         "description": "Administrateur TSH"
+      },
+      {
+        "name": "ROLE_PROPRIETAIRE",
+        "description": "Compte bailleur"
+      },
+      {
+        "name": "ROLE_TRANSPORTEUR",
+        "description": "Compte transporteur"
       }
     ]
   },
@@ -74,6 +82,19 @@
       }
     },
     {
+      "clientId": "tsh-registration",
+      "name": "TSH Service d'inscription",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "fullScopeAllowed": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
       "clientId": "tsh-cli",
       "name": "TSH CLI / tests (password grant)",
       "enabled": true,
@@ -86,6 +107,14 @@
     }
   ],
   "users": [
+    {
+      "username": "service-account-tsh-registration",
+      "enabled": true,
+      "serviceAccountClientId": "tsh-registration",
+      "clientRoles": {
+        "realm-management": ["manage-users"]
+      }
+    },
     {
       "username": "admin@tsh.tn",
       "enabled": true,

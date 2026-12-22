@@ -83,14 +83,16 @@ export default function App() {
 
 /**
  * Dev-only shortcut used to preview role-specific screens without clicking
- * through the mock login: /app?demo=student|owner|admin
+ * through the mock login: /app?demo=student|owner|transporter|admin
  */
 function DemoAutoLogin() {
   const [params] = useSearchParams()
   const { session, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const demo = params.get('demo') as Role | null
+  const requestedRole = params.get('demo')
+  const demo = (['student', 'owner', 'transporter', 'admin'] as Role[])
+    .find((role) => role === requestedRole)
 
   useEffect(() => {
     if (!import.meta.env.DEV || !demo) return

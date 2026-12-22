@@ -57,6 +57,10 @@ public class UtilisateurServiceImpl implements IUtilisateurService {
     public Optional<Utilisateur> trouverOuCreerParKeycloakId(String keycloakId, String email, String nom, RoleType role) {
         Optional<Utilisateur> existant = utilisateurRepository.findByKeycloakId(keycloakId);
         if (existant.isPresent()) {
+            Utilisateur utilisateur = existant.get();
+            if (utilisateur.getRole() != role) {
+                utilisateur.setRole(role);
+            }
             return existant;
         }
         if (email == null) {
@@ -65,6 +69,7 @@ public class UtilisateurServiceImpl implements IUtilisateurService {
         return utilisateurRepository.findByEmail(email)
                 .map(user -> {
                     user.setKeycloakId(keycloakId);
+                    user.setRole(role);
                     return utilisateurRepository.save(user);
                 })
                 .or(() -> {
@@ -80,6 +85,32 @@ public class UtilisateurServiceImpl implements IUtilisateurService {
                     }
                     return Optional.of(nouvelUtilisateur);
                 });
+    }
+
+    @Override
+    public UtilisateurResponse inscrireUtilisateur(String keycloakId, String nom, String email, String telephone, String photoUrl) {
+        if (utilisateurRepository.existsByEmail(email)) {
+            throw new ConflictException("Adresse email deja utilisee");
+        }
+        String cleanPhone = telephone != null && !telephone.isBlank() ? telephone.trim() : null;
+        if (cleanPhone != null && utilisateurRepository.existsByTelephone(cleanPhone)) {
+            throw new ConflictException("Numero de telephone deja utilise");
+        }
+
+        Utilisateur saved = utilisateurRepository.save(Utilisateur.builder()
+                .keycloakId(keycloakId)
+                .nom(nom.trim())
+                .email(email.trim().toLowerCase())
+                .telephone(cleanPhone)
+                .photoUrl(photoUrl)
+                .role(RoleType.ROLE_USER)
+                .verifie(true)
+                .build());
+
+        if (userEventProducer != null) {
+            userEventProducer.publierEvenement("USER_CREATED", saved.getEmail());
+        }
+        return UtilisateurMapper.toResponse(saved);
     }
 
     @Override

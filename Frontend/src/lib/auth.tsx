@@ -30,6 +30,8 @@ type DemoAccount = Omit<Session, 'expiresAt'>
 
 interface AuthContextValue {
   session: Session | null
+  /** Identifiant Keycloak (claim "sub") de l'utilisateur connecte. */
+  userId: string | null
   isAuthenticated: boolean
   /** true si la connexion reelle Keycloak est configuree (VITE_KEYCLOAK_URL). */
   authEnabled: boolean
@@ -51,6 +53,28 @@ interface AuthContextValue {
 }
 
 const STORAGE_KEY = 'tsh.demo.session'
+const USER_SCOPED_KEYS = [STORAGE_KEY, 'tsh.user.avatar', 'tsh.marketplace.chat.threads', 'tsh.oidc.tokens']
+
+function clearUserState() {
+  try {
+    for (const key of USER_SCOPED_KEYS) {
+      localStorage.removeItem(key)
+      sessionStorage.removeItem(key)
+    }
+    for (const store of [localStorage, sessionStorage]) {
+      const toRemove: string[] = []
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i)
+        if (key && (key.startsWith('tsh.user.') || key.startsWith('tsh.marketplace.chat.'))) {
+          toRemove.push(key)
+        }
+      }
+      toRemove.forEach((key) => store.removeItem(key))
+    }
+  } catch {
+    // stockage indisponible : on ignore
+  }
+}
 
 const profiles: Record<Exclude<Role, 'guest'>, { name: string; email: string; image: string }> = {
   user: {
@@ -262,11 +286,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string,
       options?: { requireAdmin?: boolean },
     ) => {
-      try {
-        localStorage.removeItem('tsh.user.avatar')
-      } catch {
-        // ignore
-      }
+      clearUserState()
       setAvatarOverride(null)
       setProfileOverride(null)
 
@@ -295,11 +315,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     const loginPath = isAdmin(tokens) || demoSession?.role === 'admin' ? '/admin/connexion' : '/connexion'
-    try {
-      localStorage.removeItem('tsh.user.avatar')
-    } catch {
-      // stockage local indisponible
-    }
+    clearUserState()
     setAvatarOverride(null)
     setProfileOverride(null)
     if (AUTH_ENABLED) {
@@ -338,6 +354,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     )
   }, [])
 
+  const userId = AUTH_ENABLED ? (tokens?.claims.sub ?? null) : null
+
   const session = useMemo(() => {
     const base = tokens ? sessionFromTokens(tokens, transportProfileSubject === tokens.claims.sub) : demoSession
     if (!base) return null
@@ -352,6 +370,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
+      userId,
       isAuthenticated: Boolean(session),
       authEnabled: AUTH_ENABLED,
       login,
@@ -363,7 +382,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       expire,
       updateSessionImage,
     }),
-    [session, login, registerDemo, addTransporterRole, signIn, logout, switchRole, expire, updateSessionImage],
+    [session, userId, login, registerDemo, addTransporterRole, signIn, logout, switchRole, expire, updateSessionImage],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

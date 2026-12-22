@@ -83,6 +83,10 @@ export function MyMarketplaceListings({
   const [activeThread, setActiveThread] = useState<DiscussionSummary | null>(null)
 
   const pendingRecues = demandesRecues.filter((d) => d.statut === 'EN_ATTENTE').length
+  const achatsPayes = achats.filter((p) => p.statut === 'PAYE')
+  const ventesPayees = ventes.filter((p) => p.statut === 'PAYE')
+  const totalPaye = achatsPayes.reduce((sum, p) => sum + Number(p.montant), 0)
+  const totalVentes = ventesPayees.reduce((sum, p) => sum + Number(p.montant), 0)
 
   const handleStatusChange = async (
     annonce: AnnonceMeuble,
@@ -519,68 +523,92 @@ export function MyMarketplaceListings({
             </div>
           </div>
         )
-      ) : achats.length === 0 && ventes.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-          <CreditCard className="size-8 text-ink-soft/40" />
-          <p className="text-[13px] font-semibold text-ink">Aucun paiement enregistré</p>
-          <p className="text-[11.5px] text-ink-soft">
-            Vos reçus d'achats et vos ventes apparaîtront ici après paiement.
-          </p>
-        </div>
       ) : (
         <div className="space-y-4 p-4">
-          {achats.length > 0 && (
-            <div>
-              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
-                Mes achats ({achats.length})
+          <div className="grid gap-3 border-b border-ink/[0.06] pb-4">
+            <div className="rounded-2xl border border-ink/[0.08] bg-cream/40 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
+                Total payé (mes achats)
               </p>
-              <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
-                {achats.map((p) => (
-                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
-                    <div>
-                      <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
-                      <p className="text-[11px] text-ink-soft">
-                        Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
-                        {p.methode}
-                        {p.carteMasquee ? ` (${p.carteMasquee})` : ''} · Vendeur : {p.vendeurNom}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-[13.5px] font-bold text-clay-deep">{TND(Number(p.montant))}</p>
-                      <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[9.5px] font-semibold text-sage">
-                        {p.statut === 'PAYE' ? 'Payé' : 'À la livraison'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {ventes.length > 0 && (
-            <div>
-              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
-                Mes ventes ({ventes.length})
+              <p className="mt-1 text-[20px] font-bold text-clay-deep">{TND(totalPaye)}</p>
+              <p className="text-[11px] text-ink-soft">
+                {achatsPayes.length} achat{achatsPayes.length > 1 ? 's' : ''} payé{achatsPayes.length > 1 ? 's' : ''}
               </p>
-              <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
-                {ventes.map((p) => (
-                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
-                    <div>
-                      <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
-                      <p className="text-[11px] text-ink-soft">
-                        Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
-                        Acheteur : {p.acheteurNom} · {p.methode}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-[13.5px] font-bold text-sage">{TND(Number(p.montant))}</p>
-                      <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[9.5px] font-semibold text-sage">
-                        {p.statut === 'PAYE' ? 'Encaissé' : 'À la livraison'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
+            <div className="rounded-2xl border border-ink/[0.08] bg-cream/40 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
+                Argent entré (mes ventes)
+              </p>
+              <p className="mt-1 text-[20px] font-bold text-sage">{TND(totalVentes)}</p>
+              <p className="text-[11px] text-ink-soft">
+                {ventesPayees.length} vente{ventesPayees.length > 1 ? 's' : ''} encaissée{ventesPayees.length > 1 ? 's' : ''}
+              </p>
+            </div>
+          </div>
+          {achats.length === 0 && ventes.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+              <CreditCard className="size-8 text-ink-soft/40" />
+              <p className="text-[13px] font-semibold text-ink">Aucun paiement enregistré</p>
+              <p className="text-[11.5px] text-ink-soft">
+                Vos reçus d'achats et vos ventes apparaîtront ici après paiement.
+              </p>
+            </div>
+          ) : (
+            <>
+              {achats.length > 0 && (
+                <div>
+                  <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
+                    Mes achats ({achats.length})
+                  </p>
+                  <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+                    {achats.map((p) => (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                        <div>
+                          <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
+                          <p className="text-[11px] text-ink-soft">
+                            Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
+                            {p.methode}
+                            {p.carteMasquee ? ` (${p.carteMasquee})` : ''} · Vendeur : {p.vendeurNom}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[13.5px] font-bold text-clay-deep">{TND(Number(p.montant))}</p>
+                          <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[9.5px] font-semibold text-sage">
+                            {p.statut === 'PAYE' ? 'Payé' : 'À la livraison'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {ventes.length > 0 && (
+                <div>
+                  <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
+                    Mes ventes ({ventes.length})
+                  </p>
+                  <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+                    {ventes.map((p) => (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                        <div>
+                          <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
+                          <p className="text-[11px] text-ink-soft">
+                            Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
+                            Acheteur : {p.acheteurNom} · {p.methode}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[13.5px] font-bold text-sage">{TND(Number(p.montant))}</p>
+                          <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[9.5px] font-semibold text-sage">
+                            {p.statut === 'PAYE' ? 'Encaissé' : 'À la livraison'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

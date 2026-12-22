@@ -23,6 +23,8 @@ les deux utilisent le port 8764.
 |---|---|---|
 | POST / GET | `/api/colocations/annonces` | Publier / lister les annonces actives |
 | GET | `/api/colocations/annonces/{id}` | Consulter une annonce |
+| GET | `/api/colocations/annonces/me` | Lister ses propres annonces, tous statuts |
+| PATCH | `/api/colocations/annonces/{id}/statut` | `{"statut": "SUSPENDUE"}`, `ACTIVE` ou `CLOTUREE` (définitif) |
 | POST / GET | `/api/colocations/demandes` | Envoyer / lister ses demandes |
 | PATCH | `/api/colocations/demandes/{id}/statut` | `{"statut": "ACCEPTEE"}`, `REFUSEE` ou `ANNULEE` |
 | GET / PUT | `/api/colocations/profil` | Critères de colocation de l'utilisateur connecté |
@@ -43,7 +45,7 @@ Les suggestions sont recalculées après chaque publication d'annonce, changemen
 
 ## Événements Kafka
 
-Topic `colocation.events`, messages JSON. Le champ `type` vaut `ANNONCE_PUBLIEE`, `DEMANDE_RECUE`,
+Topic `colocation.events`, messages JSON. Le champ `type` vaut `ANNONCE_PUBLIEE`, `ANNONCE_STATUT_CHANGE`, `DEMANDE_RECUE`,
 `DEMANDE_STATUT_CHANGE` ou `PROFIL_MODIFIE`. MS-Communication consomme ce topic avec son propre `groupId`
 et notifie l'utilisateur `destinataireId` (s'il est renseigné) ; `evenementId` permet d'écarter les doublons.
 

@@ -35,6 +35,11 @@ public class ErrorResponse {
     /** Endpoint concerné (chemin de la requête). */
     private String path;
 
+    /** Même texte que {@code message}, sous le nom attendu par le front-end commun (format ProblemDetail). */
+    public String getDetail() {
+        return message;
+    }
+
     /**
      * Fabrique une réponse d'erreur à partir d'un statut HTTP, d'un message et
      * du chemin de la requête.

@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tn.esprit.tsh.colocation.dto.AnnonceRequestDTO;
 import tn.esprit.tsh.colocation.dto.AnnonceResponseDTO;
+import tn.esprit.tsh.colocation.dto.StatutAnnonceRequestDTO;
 import tn.esprit.tsh.colocation.service.IAnnonceService;
 
 import java.util.List;
@@ -57,6 +59,22 @@ public class AnnonceController {
     public ResponseEntity<List<AnnonceResponseDTO>> listerAnnoncesActives() {
         List<AnnonceResponseDTO> annonces = annonceService.listerAnnoncesActives();
         return ResponseEntity.ok(annonces);
+    }
+
+    /** Liste les annonces de l'utilisateur connecté, quel que soit leur statut. */
+    @GetMapping("/me")
+    public ResponseEntity<List<AnnonceResponseDTO>> listerMesAnnonces(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(annonceService.listerParUtilisateur(UUID.fromString(jwt.getSubject())));
+    }
+
+    /** Met en pause, réactive ou clôture une annonce (propriétaire uniquement). */
+    @PatchMapping("/{id}/statut")
+    public ResponseEntity<AnnonceResponseDTO> changerStatut(
+            @PathVariable UUID id,
+            @Valid @RequestBody StatutAnnonceRequestDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(
+                annonceService.changerStatut(id, dto.getStatut(), UUID.fromString(jwt.getSubject())));
     }
 
     /** Retourne une annonce par son identifiant. */

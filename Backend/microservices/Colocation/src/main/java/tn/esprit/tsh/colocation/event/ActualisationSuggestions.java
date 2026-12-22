@@ -16,7 +16,7 @@ public class ActualisationSuggestions {
     public void traiter(EvenementColocation evenement) {
         switch (evenement.type()) {
             // Une annonce ou un profil peut changer les suggestions de tout le monde.
-            case ANNONCE_PUBLIEE, PROFIL_MODIFIE -> suggestionService.actualiserTous();
+            case ANNONCE_PUBLIEE, ANNONCE_STATUT_CHANGE, PROFIL_MODIFIE -> suggestionService.actualiserTous();
             // Une demande ne concerne que ses deux parties.
             case DEMANDE_RECUE, DEMANDE_STATUT_CHANGE -> {
                 suggestionService.actualiserPour(evenement.acteurId());

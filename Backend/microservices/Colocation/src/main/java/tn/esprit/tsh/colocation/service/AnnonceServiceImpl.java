@@ -1,6 +1,7 @@
 package tn.esprit.tsh.colocation.service;
 
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tn.esprit.tsh.colocation.dto.AnnonceRequestDTO;
@@ -8,6 +9,7 @@ import tn.esprit.tsh.colocation.dto.AnnonceResponseDTO;
 import tn.esprit.tsh.colocation.entity.Annonce;
 import tn.esprit.tsh.colocation.entity.StatutAnnonce;
 import tn.esprit.tsh.colocation.event.EvenementColocation;
+import tn.esprit.tsh.colocation.exception.BusinessRuleException;
 import tn.esprit.tsh.colocation.exception.ResourceNotFoundException;
 import tn.esprit.tsh.colocation.mapper.AnnonceMapper;
 import tn.esprit.tsh.colocation.repository.AnnonceRepository;
@@ -44,9 +46,23 @@ public class AnnonceServiceImpl implements IAnnonceService {
 
     @Override
     public AnnonceResponseDTO getAnnonceParId(UUID id) {
-        Annonce annonce = annonceRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Annonce introuvable avec l'id " + id));
-        return AnnonceMapper.toResponseDTO(annonce);
+        return AnnonceMapper.toResponseDTO(getAnnonceEntity(id));
+    }
+
+    @Override
+    @Transactional
+    public AnnonceResponseDTO changerStatut(UUID id, StatutAnnonce statut, UUID utilisateurId) {
+        Annonce annonce = getAnnonceEntity(id);
+        if (!annonce.getUtilisateurId().equals(utilisateurId)) {
+            throw new BusinessRuleException("Seul le proprietaire peut modifier son annonce", HttpStatus.FORBIDDEN);
+        }
+        if (annonce.getStatut() == StatutAnnonce.CLOTUREE) {
+            throw new BusinessRuleException("Une annonce cloturee ne peut plus etre modifiee");
+        }
+        annonce.setStatut(statut);
+        Annonce sauvegardee = annonceRepository.save(annonce);
+        evenements.publishEvent(EvenementColocation.annonceStatutChange(sauvegardee));
+        return AnnonceMapper.toResponseDTO(sauvegardee);
     }
 
     @Override
@@ -54,5 +70,10 @@ public class AnnonceServiceImpl implements IAnnonceService {
         return annonceRepository.findByUtilisateurId(utilisateurId).stream()
                 .map(AnnonceMapper::toResponseDTO)
                 .toList();
+    }
+
+    private Annonce getAnnonceEntity(UUID id) {
+        return annonceRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Annonce introuvable avec l'id " + id));
     }
 }

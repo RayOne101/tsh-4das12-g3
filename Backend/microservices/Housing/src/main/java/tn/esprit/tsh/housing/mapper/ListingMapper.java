@@ -1,13 +1,74 @@
 package tn.esprit.tsh.housing.mapper;
-import tn.esprit.tsh.housing.dto.*;
-import tn.esprit.tsh.housing.entity.*;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tn.esprit.tsh.housing.dto.ListingRequest;
+import tn.esprit.tsh.housing.dto.ListingResponse;
+import tn.esprit.tsh.housing.dto.PhotoResponse;
+import tn.esprit.tsh.housing.entity.HousingListing;
+import tn.esprit.tsh.housing.entity.HousingPhoto;
+
 @Component
 public class ListingMapper {
- private final String publicUrl; private final String bucket;
- public ListingMapper(@Value("${minio.public-url}") String publicUrl,@Value("${minio.bucket}") String bucket){this.publicUrl=publicUrl;this.bucket=bucket;}
- public ListingResponse toResponse(HousingListing e){return new ListingResponse(e.getId(),e.getTitle(),e.getDescription(),e.getAddress(),e.getCity(),e.getDistrict(),e.getRent(),e.isFurnished(),e.getBedroomCount(),e.getAvailableFrom(),e.getType(),e.getOwnerId(),e.getStatus(),e.getModerationNote(),e.getCreatedAt(),e.getUpdatedAt(),e.getPhotos().stream().map(p->new PhotoResponse(p.getId(),publicUrl+"/"+bucket+"/"+p.getObjectKey(),p.getContentType(),p.getFileSize(),p.getCreatedAt())).toList());}
- public PhotoResponse toPhotoResponse(HousingPhoto p){return new PhotoResponse(p.getId(),publicUrl+"/"+bucket+"/"+p.getObjectKey(),p.getContentType(),p.getFileSize(),p.getCreatedAt());}
- public void apply(HousingListing e,ListingRequest r){e.setTitle(r.title().trim());e.setDescription(r.description());e.setAddress(r.address().trim());e.setCity(r.city().trim());e.setDistrict(r.district()==null?null:r.district().trim());e.setRent(r.rent());e.setFurnished(r.furnished());e.setBedroomCount(r.bedroomCount());e.setAvailableFrom(r.availableFrom());e.setType(r.type());}
+
+    private final String publicUrl;
+    private final String bucket;
+
+    public ListingMapper(
+            @Value("${minio.public-url}") String publicUrl,
+            @Value("${minio.bucket}") String bucket
+    ) {
+        this.publicUrl = publicUrl == null ? "" : publicUrl.replaceAll("/+$", "");
+        this.bucket = bucket == null ? "" : bucket.replaceAll("^/+|/+$", "");
+    }
+
+    public ListingResponse toResponse(HousingListing entity) {
+        return new ListingResponse(
+                entity.getId(),
+                entity.getTitle(),
+                entity.getDescription(),
+                entity.getAddress(),
+                entity.getCity(),
+                entity.getDistrict(),
+                entity.getRent(),
+                entity.isFurnished(),
+                entity.getBedroomCount(),
+                entity.getAvailableFrom(),
+                entity.getType(),
+                entity.getOwnerId(),
+                entity.getStatus(),
+                entity.getModerationNote(),
+                entity.getCreatedAt(),
+                entity.getUpdatedAt(),
+                entity.getPhotos().stream().map(this::toPhotoResponse).toList()
+        );
+    }
+
+    public PhotoResponse toPhotoResponse(HousingPhoto photo) {
+        return new PhotoResponse(
+                photo.getId(),
+                photoUrl(photo.getObjectKey()),
+                photo.getContentType(),
+                photo.getFileSize(),
+                photo.getCreatedAt()
+        );
+    }
+
+    public void apply(HousingListing entity, ListingRequest request) {
+        entity.setTitle(request.title().trim());
+        entity.setDescription(request.description());
+        entity.setAddress(request.address().trim());
+        entity.setCity(request.city().trim());
+        entity.setDistrict(request.district() == null || request.district().isBlank() ? null : request.district().trim());
+        entity.setRent(request.rent());
+        entity.setFurnished(request.furnished());
+        entity.setBedroomCount(request.bedroomCount());
+        entity.setAvailableFrom(request.availableFrom());
+        entity.setType(request.type());
+    }
+
+    private String photoUrl(String objectKey) {
+        String cleanKey = objectKey == null ? "" : objectKey.replaceAll("^/+", "");
+        return publicUrl + "/" + bucket + "/" + cleanKey;
+    }
 }

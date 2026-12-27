@@ -117,12 +117,12 @@ Toutes les briques du projet sont centralisées et accessibles via des ports dé
 | 🟢 | **Kafka UI** | `8088` | [http://localhost:8088](http://localhost:8088) | Tableau de bord web Kafka (visualisation des topics et messages) | — |
 | 🟢 | **Grafana** | `3000` | [http://localhost:3000](http://localhost:3000) | **Tableau de bord central** : état services, métriques JVM, latence HTTP, BDD | `admin` / `admin` |
 | 🟢 | **Prometheus** | `9090` | [http://localhost:9090](http://localhost:9090) | Collecte des métriques de tous les microservices (source de Grafana) | — |
-| ⚪ | **Housing Service** | `8763` | `http://localhost:8763` | Gestion des annonces immobilières et favoris | — |
+| 🟢 | **Housing Service** | `8763` | `http://localhost:8763` | Gestion des annonces immobilières et favoris | — |
 | ⚪ | **Colocation Service**| `8764` | `http://localhost:8764` | Matching de colocataires & profils de vie | — |
-| ⚪ | **Contract Service** | `8765` | `http://localhost:8765` | Baux numériques, PDF et quittances | — |
+| 🟢 | **Contract Service** | `8765` | `http://localhost:8765` | Baux numériques, PDF et quittances | — |
 | ⚪ | **Communication** | `8766` | `http://localhost:8766` | Messagerie instantanée WebSocket & notifications | — |
 | ⚪ | **Review Service** | `8767` | `http://localhost:8767` | Avis certifiés, réclamations et notes | — |
-| ⚪ | **Marketplace** | `8768` | `http://localhost:8768` | Petites annonces de meubles d'étudiants | — |
+| 🟢 | **Marketplace** | `8768` | `http://localhost:8768` | Petites annonces de meubles d'étudiants | — |
 | ⚪ | **Transport** | `8769` | `http://localhost:8769` | Déménagement et transport solidaire | — |
 
 ---
@@ -270,6 +270,22 @@ Les comptes de démonstration suivants sont pré-chargés dans le Realm Keycloak
 | 🛡️ **Administrateur** | `admin@tsh.tn` | `admin123` | `/admin/connexion` → Console de modération |
 | 📦 **MinIO Console** | `minioadmin` | `minioadmin` | `http://localhost:9001` → Buckets S3 |
 | 🔐 **Keycloak Admin** | `admin` | `admin` | `http://localhost:8085` → Gestion Realm `tsh` |
+
+---
+
+## 🚀 Déploiement Continu (CI/CD · GitHub Packages GHCR · Releases)
+
+Le projet inclut une pipeline CI/CD complète vers un serveur dédié Ubuntu Server :
+
+1. **CI (`.github/workflows/ci.yml`)** : Exécute `mvn -B verify` (Backend) et `npm ci && npm run lint && npm run build` (Frontend) sur chaque push/PR.
+2. **Build & Release (`.github/workflows/release.yml`)** : Construit et publie dans le cloud les **7 images Docker** sur **GitHub Container Registry (GHCR)** (`ghcr.io/rayone101/tsh-{eureka,gateway,user,housing,contract,marketplace,frontend}`), et génère automatiquement une **GitHub Release** sur chaque tag `v*` (ex. `git tag v1.0.0 && git push origin v1.0.0`).
+3. **CD (`.github/workflows/cd.yml`)** : Un **self-hosted runner** sur le serveur Ubuntu télécharge automatiquement les images pré-compilées via `Backend/docker-compose.prod.yml` (`pull` + `up -d --no-build`) et déploie le frontend Nginx sur le port `80`.
+
+```bash
+# Déploiement manuel (si besoin) avec les images GHCR
+docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env pull
+docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env up -d --no-build
+```
 
 ---
 

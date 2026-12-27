@@ -23,8 +23,11 @@ import tn.esprit.tsh.housing.repository.HousingListingRepository;
 import tn.esprit.tsh.housing.repository.HousingPhotoRepository;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
@@ -140,11 +143,38 @@ class HousingApiIntegrationTest {
         return body(result);
     }
 
+    /** Détail contractuel renvoyé par GET /api/logements/{id}. */
     private JsonNode getListing(UUID id, UUID viewer) throws Exception {
         MvcResult result = mvc.perform(get("/api/logements/{id}", id).with(user(viewer)))
                 .andExpect(status().isOk())
                 .andReturn();
         return body(result);
+    }
+
+    private JsonNode listingFromMine(UUID owner, UUID id) throws Exception {
+        MvcResult result = mvc.perform(get("/api/logements/mes-annonces")
+                        .param("size", "100")
+                        .with(user(owner)))
+                .andExpect(status().isOk())
+                .andReturn();
+        for (JsonNode node : body(result).get("content")) {
+            if (id.toString().equals(node.get("id").asText())) {
+                return node;
+            }
+        }
+        throw new AssertionError("Annonce absente de mes-annonces: " + id);
+    }
+
+    private JsonNode publicListing(UUID id) throws Exception {
+        MvcResult result = mvc.perform(get("/api/logements").param("size", "100"))
+                .andExpect(status().isOk())
+                .andReturn();
+        for (JsonNode node : body(result).get("content")) {
+            if (id.toString().equals(node.get("id").asText())) {
+                return node;
+            }
+        }
+        throw new AssertionError("Annonce absente de la liste publique: " + id);
     }
 
     private List<String> publicListIds() throws Exception {
@@ -188,11 +218,18 @@ class HousingApiIntegrationTest {
         UUID id = createDefaultListing(OWNER, "Studio Marsa centre");
 
         // Création : PENDING, propriétaire, aucune photo.
-        assertEquals(ListingStatus.PENDING, listings.findById(id).orElseThrow().getStatus());
-        JsonNode created = getListing(id, OWNER);
-        assertEquals("PENDING", created.get("status").asText());
-        assertEquals(OWNER.toString(), created.get("ownerId").asText());
-        assertEquals(0, created.get("photos").size());
+        var stored = listings.findById(id).orElseThrow();
+        assertEquals(ListingStatus.PENDING, stored.getStatus());
+        assertEquals(OWNER, stored.getOwnerId());
+        assertEquals(0, photos.countByListingId(id));
+        JsonNode detail = getListing(id, OWNER);
+        assertEquals(id.toString(), detail.get("id").asText());
+        assertEquals(OWNER.toString(), detail.get("proprietaireId").asText());
+        assertEquals("Studio Marsa centre", detail.get("titre").asText());
+        assertEquals("La Marsa, Tunis", detail.get("adresse").asText());
+        assertEquals("STUDIO", detail.get("typeLogement").asText());
+        assertTrue(detail.get("depotGarantie").isNull());
+        assertFalse(detail.get("disponibilite").asBoolean());
 
         // Non publiée : invisible publiquement et pour un autre utilisateur.
         assertFalse(publicListIds().contains(id.toString()));
@@ -213,17 +250,23 @@ class HousingApiIntegrationTest {
         assertTrue(p1.get("url").asText().endsWith(".jpg"));
         assertTrue(p2.get("url").asText().endsWith(".png"));
         assertTrue(p3.get("url").asText().endsWith(".webp"));
-        assertEquals(3, getListing(id, OWNER).get("photos").size());
-        assertEquals("PENDING", getListing(id, OWNER).get("status").asText());
+        assertEquals(3, photos.countByListingId(id));
+        assertEquals("PENDING", listingFromMine(OWNER, id).get("status").asText());
 
         // Approbation admin => visible publiquement avec ses 3 photos.
         approve(id);
         assertTrue(publicListIds().contains(id.toString()));
         mvc.perform(get("/api/logements/{id}", id))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("APPROVED"))
-                .andExpect(jsonPath("$.photos", hasSize(3)))
-                .andExpect(jsonPath("$.photos[0].url", startsWith("http://localhost:9000/tsh-housing/listings/")));
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.proprietaireId").value(OWNER.toString()))
+                .andExpect(jsonPath("$.titre").value("Studio Marsa centre"))
+                .andExpect(jsonPath("$.typeLogement").value("STUDIO"));
+        JsonNode published = publicListing(id);
+        assertEquals("APPROVED", published.get("status").asText());
+        assertEquals(3, published.get("photos").size());
+        assertTrue(published.get("photos").get(0).get("url").asText()
+                .startsWith("http://localhost:9000/tsh-housing/listings/"));
 
         // Un favori sur une annonce publiée fonctionne.
         mvc.perform(post("/api/logements/{id}/favori", id).with(user(STUDENT)))
@@ -232,8 +275,8 @@ class HousingApiIntegrationTest {
 
         // Ajouter une photo à une annonce publiée la repasse en PENDING, donc hors favoris/public.
         var p4 = uploadPhoto(id, OWNER, "terrasse.png", "image/png", (byte) 7);
-        assertEquals(4, getListing(id, OWNER).get("photos").size());
-        assertEquals("PENDING", getListing(id, OWNER).get("status").asText());
+        assertEquals(4, photos.countByListingId(id));
+        assertEquals("PENDING", listingFromMine(OWNER, id).get("status").asText());
         assertEquals(0, favoritesOf(STUDENT).size());
         assertFalse(publicListIds().contains(id.toString()));
         assertTrue(moderationIds().contains(id.toString()));
@@ -244,9 +287,9 @@ class HousingApiIntegrationTest {
         UUID photoId = UUID.fromString(p2.get("id").asText());
         mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, photoId).with(user(OWNER)))
                 .andExpect(status().isNoContent());
-        JsonNode afterDelete = getListing(id, OWNER);
+        JsonNode afterDelete = listingFromMine(OWNER, id);
         assertEquals("PENDING", afterDelete.get("status").asText());
-        assertEquals(3, afterDelete.get("photos").size());
+        assertEquals(3, photos.countByListingId(id));
 
         // Rejet : motif obligatoire, note conservée, visible par le propriétaire seulement.
         mvc.perform(post("/api/logements/moderation/{id}/reject", id).with(admin())
@@ -258,7 +301,7 @@ class HousingApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"))
                 .andExpect(jsonPath("$.moderationNote").value("Photos non conformes"));
-        JsonNode rejected = getListing(id, OWNER);
+        JsonNode rejected = listingFromMine(OWNER, id);
         assertEquals("REJECTED", rejected.get("status").asText());
         assertEquals("Photos non conformes", rejected.get("moderationNote").asText());
         mvc.perform(get("/api/logements/{id}", id)).andExpect(status().isNotFound());
@@ -292,7 +335,9 @@ class HousingApiIntegrationTest {
         mvc.perform(get("/api/logements/{id}", id).with(user(OWNER))).andExpect(status().isNotFound());
         mvc.perform(get("/api/logements/{id}", id).with(admin()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("REMOVED"));
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.titre").value("Studio rénové"));
+        assertEquals(ListingStatus.REMOVED, listings.findById(id).orElseThrow().getStatus());
         assertFalse(myListingIds(OWNER).contains(id.toString()));
         assertFalse(publicListIds().contains(id.toString()));
         assertFalse(moderationIds().contains(id.toString()));
@@ -478,7 +523,9 @@ class HousingApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
-                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.bearerFormat").value("JWT"));
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.bearerFormat").value("JWT"))
+                .andExpect(jsonPath("$.components.schemas.ListingContractResponse.properties.proprietaireId").exists())
+                .andExpect(jsonPath("$.components.schemas.ListingContractResponse.properties.depotGarantie").exists());
     }
 
     @Test
@@ -517,10 +564,10 @@ class HousingApiIntegrationTest {
                         .with(user(OWNER)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value(containsString("6 photos")));
-        assertEquals(6, getListing(id, OWNER).get("photos").size());
+        assertEquals(6, photos.countByListingId(id));
 
         // Suppression : photo inexistante => 404, photo d'une autre annonce => 404, autre utilisateur => 403.
-        var firstPhoto = getListing(id, OWNER).get("photos").get(0);
+        var firstPhoto = listingFromMine(OWNER, id).get("photos").get(0);
         UUID firstPhotoId = UUID.fromString(firstPhoto.get("id").asText());
         mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, UUID.randomUUID()).with(user(OWNER)))
                 .andExpect(status().isNotFound());
@@ -532,7 +579,7 @@ class HousingApiIntegrationTest {
         // Puis suppression légitime.
         mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, firstPhotoId).with(user(OWNER)))
                 .andExpect(status().isNoContent());
-        assertEquals(5, getListing(id, OWNER).get("photos").size());
+        assertEquals(5, photos.countByListingId(id));
     }
 
     @Test
@@ -578,6 +625,185 @@ class HousingApiIntegrationTest {
                 .andExpect(status().isConflict());
         mvc.perform(post("/api/logements/moderation/{id}/approve", id).with(admin()))
                 .andExpect(status().isConflict());
+    }
+
+    // ---------- Détail contractuel GET /api/logements/{id} ----------
+
+    @Test
+    void contractInfoReturnsExactFunctionalStructureForApprovedListing() throws Exception {
+        String json = """
+                {
+                  "title": "Appartement S+2 à El Manar",
+                  "description": "Appartement lumineux",
+                  "address": "El Manar 2",
+                  "city": "Tunis",
+                  "district": "El Manar",
+                  "rent": 850.00,
+                  "depotGarantie": 1700.00,
+                  "furnished": false,
+                  "bedroomCount": 2,
+                  "availableFrom": "%s",
+                  "type": "APARTMENT"
+                }
+                """.formatted(LocalDate.now().minusDays(1));
+        UUID id = createListing(OWNER, json);
+        approve(id);
+
+        MvcResult result = mvc.perform(get("/api/logements/{id}", id))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode info = body(result);
+
+        Set<String> keys = new HashSet<>();
+        info.fieldNames().forEachRemaining(keys::add);
+        assertEquals(Set.of("id", "proprietaireId", "titre", "adresse", "typeLogement",
+                "loyerMensuel", "depotGarantie", "disponibilite"), keys);
+
+        assertEquals(id.toString(), info.get("id").asText());
+        assertEquals(OWNER.toString(), info.get("proprietaireId").asText());
+        assertEquals("Appartement S+2 à El Manar", info.get("titre").asText());
+        assertEquals("El Manar 2, Tunis", info.get("adresse").asText());
+        assertEquals("APARTMENT", info.get("typeLogement").asText());
+        assertEquals(850.0, info.get("loyerMensuel").asDouble());
+        assertEquals(1700.0, info.get("depotGarantie").asDouble());
+        assertTrue(info.get("disponibilite").asBoolean());
+    }
+
+    @Test
+    void contractInfoKeepsDepositNullableAndComputesRealAvailability() throws Exception {
+        // Sans dépôt, disponible depuis le passé : visible seulement après approbation.
+        UUID past = createListing(OWNER, listingJson("Sans dépôt", "Tunis", "Centre",
+                "STUDIO", "600.000", true, 1, LocalDate.now().minusDays(1).toString()));
+
+        JsonNode ownerView = getListing(past, OWNER);
+        assertTrue(ownerView.get("depotGarantie").isNull());
+        assertFalse(ownerView.get("disponibilite").asBoolean());
+        mvc.perform(get("/api/logements/{id}", past)).andExpect(status().isNotFound());
+
+        approve(past);
+        JsonNode publicView = body(mvc.perform(get("/api/logements/{id}", past))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertTrue(publicView.get("depotGarantie").isNull());
+        assertTrue(publicView.get("disponibilite").asBoolean());
+
+        // Date de disponibilité future : publiée mais pas encore disponible.
+        UUID future = createListing(OWNER, listingJson("Disponible plus tard", "Tunis", "Centre",
+                "HOUSE", "1200.000", false, 3, LocalDate.now().plusDays(10).toString()));
+        approve(future);
+        JsonNode futureView = body(mvc.perform(get("/api/logements/{id}", future))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertTrue(futureView.get("depotGarantie").isNull());
+        assertFalse(futureView.get("disponibilite").asBoolean());
+
+        // Validation du dépôt négatif.
+        mvc.perform(post("/api/logements").with(user(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"x\",\"address\":\"a\",\"city\":\"c\",\"rent\":100,"
+                                + "\"availableFrom\":\"2026-09-01\",\"type\":\"STUDIO\",\"deposit\":-1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.deposit").exists());
+    }
+
+    @Test
+    void contractInfoHonoursModerationVisibilityAndErrorCodes() throws Exception {
+        UUID pending = createDefaultListing(OWNER, "Annonce en attente");
+
+        // Le propriétaire et l'admin voient l'annonce non publiée ; les autres non (404).
+        mvc.perform(get("/api/logements/{id}", pending).with(user(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proprietaireId").value(OWNER.toString()))
+                .andExpect(jsonPath("$.disponibilite").value(false));
+        mvc.perform(get("/api/logements/{id}", pending).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(pending.toString()));
+        mvc.perform(get("/api/logements/{id}", pending).with(user(OTHER)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource not found"));
+        mvc.perform(get("/api/logements/{id}", pending))
+                .andExpect(status().isNotFound());
+
+        // Annonce retirée : masquée au propriétaire, encore consultable par l'admin.
+        approve(pending);
+        mvc.perform(post("/api/logements/moderation/{id}/remove", pending).with(admin()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/logements/{id}", pending).with(user(OWNER)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/logements/{id}", pending).with(admin()))
+                .andExpect(status().isOk());
+
+        // UUID inexistant => 404.
+        UUID unknown = UUID.randomUUID();
+        mvc.perform(get("/api/logements/{id}", unknown))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource not found"))
+                .andExpect(jsonPath("$.detail").value(containsString(unknown.toString())));
+
+        // UUID invalide => 400 RFC 7807.
+        mvc.perform(get("/api/logements/pas-un-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Malformed request"));
+    }
+
+    @Test
+    void updatePreservesDepositWhenAbsentAndAppliesExplicitValueOrNull() throws Exception {
+        String createJson = """
+                {
+                  "title": "Studio avec dépôt",
+                  "description": "Description",
+                  "address": "Rue 1",
+                  "city": "Tunis",
+                  "district": "Centre",
+                  "rent": 600.000,
+                  "deposit": 1700.000,
+                  "furnished": true,
+                  "bedroomCount": 1,
+                  "availableFrom": "2026-09-01",
+                  "type": "STUDIO"
+                }
+                """;
+        UUID id = createListing(OWNER, createJson);
+        assertEquals(1700.0, getListing(id, OWNER).get("depotGarantie").asDouble());
+
+        // PUT sans le champ deposit : le dépôt existant est conservé.
+        String withoutDeposit = """
+                {
+                  "title": "Titre modifié sans toucher au dépôt",
+                  "description": "Description",
+                  "address": "Rue 1",
+                  "city": "Tunis",
+                  "district": "Centre",
+                  "rent": 600.000,
+                  "furnished": true,
+                  "bedroomCount": 1,
+                  "availableFrom": "2026-09-01",
+                  "type": "STUDIO"
+                }
+                """;
+        mvc.perform(put("/api/logements/{id}", id).with(user(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON).content(withoutDeposit))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Titre modifié sans toucher au dépôt"));
+        assertEquals(1700.0, getListing(id, OWNER).get("depotGarantie").asDouble());
+
+        // PUT avec un nouveau deposit : le dépôt est mis à jour.
+        String withNewDeposit = withoutDeposit.replace("\"furnished\"", "\"deposit\": 2000.500,\n  \"furnished\"");
+        mvc.perform(put("/api/logements/{id}", id).with(user(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON).content(withNewDeposit))
+                .andExpect(status().isOk());
+        assertEquals(2000.5, getListing(id, OWNER).get("depotGarantie").asDouble());
+
+        // PUT avec deposit explicitement null : suppression du dépôt.
+        String withExplicitNull = withoutDeposit.replace("\"furnished\"", "\"deposit\": null,\n  \"furnished\"");
+        mvc.perform(put("/api/logements/{id}", id).with(user(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON).content(withExplicitNull))
+                .andExpect(status().isOk());
+        assertTrue(getListing(id, OWNER).get("depotGarantie").isNull());
+
+        // Création sans champ deposit : valeur null, aucun dépôt inventé.
+        UUID noDeposit = createDefaultListing(OWNER, "Création sans dépôt");
+        assertTrue(getListing(noDeposit, OWNER).get("depotGarantie").isNull());
     }
 
     @Test

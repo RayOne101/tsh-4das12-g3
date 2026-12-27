@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import tn.esprit.tsh.housing.dto.ListingContractResponse;
 import tn.esprit.tsh.housing.dto.ListingRequest;
 import tn.esprit.tsh.housing.dto.ListingResponse;
 import tn.esprit.tsh.housing.dto.PhotoResponse;
@@ -92,6 +93,16 @@ public class HousingService {
 
     @Transactional(readOnly = true)
     public ListingResponse get(UUID id, UUID viewer, boolean admin) {
+        return mapper.toResponse(findVisible(id, viewer, admin));
+    }
+
+    /** Détail contractuel consommé par MS-Contract pour préremplir un bail et son PDF. */
+    @Transactional(readOnly = true)
+    public ListingContractResponse getContractInfo(UUID id, UUID viewer, boolean admin) {
+        return mapper.toContractResponse(findVisible(id, viewer, admin));
+    }
+
+    private HousingListing findVisible(UUID id, UUID viewer, boolean admin) {
         var entity = find(id);
         if (entity.getStatus() == ListingStatus.REMOVED) {
             // Une annonce supprimée logiquement n'est plus consultable que par la modération.
@@ -102,7 +113,7 @@ public class HousingService {
                 && (viewer == null || !entity.getOwnerId().equals(viewer))) {
             throw new ResourceNotFoundException("Logement introuvable: " + id);
         }
-        return mapper.toResponse(entity);
+        return entity;
     }
 
     /** Annonces du propriétaire, hors suppressions logiques (REMOVED). */

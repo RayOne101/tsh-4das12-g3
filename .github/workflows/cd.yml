@@ -9,9 +9,12 @@ jobs:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: self-hosted
     steps:
-      - name: Pull & deploy Backend
+      - name: Pull & deploy Backend + Frontend
         run: |
           cd ~/tsh-4das12-g3
           git pull origin main
           docker compose -f Backend/docker-compose.yml --env-file Backend/.env up -d --build
+          docker build -t tsh-frontend ./Frontend
+          docker rm -f tsh-frontend || true
+          docker run -d --name tsh-frontend --restart always -p 80:80 --add-host=host.docker.internal:host-gateway tsh-frontend
           docker image prune -f

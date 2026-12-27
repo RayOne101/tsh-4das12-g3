@@ -182,7 +182,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "count(up == 1) or vector(0)",
+          "expr": "count(max by (job) (up) == 1) or vector(0)",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -252,7 +252,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"eureka\"}",
+          "expr": "max(up{job=\"eureka\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -322,7 +322,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"gateway\"}",
+          "expr": "max(up{job=\"gateway\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -392,7 +392,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"user-service\"}",
+          "expr": "max(up{job=\"user-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -462,7 +462,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"housing-service\"}",
+          "expr": "max(up{job=\"housing-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -532,7 +532,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"colocation-service\"}",
+          "expr": "max(up{job=\"colocation-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -602,7 +602,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"contract-service\"}",
+          "expr": "max(up{job=\"contract-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -672,7 +672,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"communication-service\"}",
+          "expr": "max(up{job=\"communication-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -742,7 +742,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"review-service\"}",
+          "expr": "max(up{job=\"review-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -812,7 +812,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"marketplace-service\"}",
+          "expr": "max(up{job=\"marketplace-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -882,7 +882,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"transport-service\"}",
+          "expr": "max(up{job=\"transport-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -937,7 +937,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "process_uptime_seconds{job=\"$service\"}",
+          "expr": "max(process_uptime_seconds{job=\"$service\"})",
           "refId": "A"
         }
       ]
@@ -995,7 +995,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "process_cpu_usage{job=\"$service\"} * 100",
+          "expr": "max(process_cpu_usage{job=\"$service\"}) * 100",
           "refId": "A"
         }
       ]
@@ -1094,7 +1094,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "jvm_threads_live_threads{job=\"$service\"}",
+          "expr": "max(jvm_threads_live_threads{job=\"$service\"})",
           "refId": "A"
         }
       ]
@@ -1376,25 +1376,25 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "hikaricp_connections_active{job=\"$service\"}",
+          "expr": "max(hikaricp_connections_active{job=\"$service\"})",
           "legendFormat": "Actives",
           "refId": "A"
         },
         {
           "datasource": "Prometheus",
-          "expr": "hikaricp_connections_idle{job=\"$service\"}",
+          "expr": "max(hikaricp_connections_idle{job=\"$service\"})",
           "legendFormat": "Inactives",
           "refId": "B"
         },
         {
           "datasource": "Prometheus",
-          "expr": "hikaricp_connections_pending{job=\"$service\"}",
+          "expr": "max(hikaricp_connections_pending{job=\"$service\"})",
           "legendFormat": "En attente",
           "refId": "C"
         },
         {
           "datasource": "Prometheus",
-          "expr": "hikaricp_connections_max{job=\"$service\"}",
+          "expr": "max(hikaricp_connections_max{job=\"$service\"})",
           "legendFormat": "Max Pool",
           "refId": "D"
         }
@@ -1565,13 +1565,13 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "process_cpu_usage{job=\"$service\"} * 100",
+          "expr": "max(process_cpu_usage{job=\"$service\"}) * 100",
           "legendFormat": "CPU Application (%)",
           "refId": "A"
         },
         {
           "datasource": "Prometheus",
-          "expr": "system_cpu_usage{job=\"$service\"} * 100",
+          "expr": "max(system_cpu_usage{job=\"$service\"}) * 100",
           "legendFormat": "CPU Systeme (%)",
           "refId": "B"
         }

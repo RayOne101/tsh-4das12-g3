@@ -1,20 +1,23 @@
 name: CD
+
 on:
   workflow_run:
-    workflows: ["CI"]
+    workflows: ["Build & Release Images (GHCR)"]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+
 jobs:
   deploy:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: self-hosted
     steps:
-      - name: Pull & deploy Backend + Frontend
+      - name: Pull & deploy Backend + Frontend on Ubuntu Server
         run: |
           cd ~/tsh-4das12-g3
           git pull origin main
           docker compose -f Backend/docker-compose.yml --env-file Backend/.env up -d --build
-          docker build -t tsh-frontend ./Frontend
-          docker rm -f tsh-frontend || true
-          docker run -d --name tsh-frontend --restart always -p 80:80 --add-host=host.docker.internal:host-gateway tsh-frontend
+          docker pull ghcr.io/rayone101/tsh-frontend:latest || docker build -t ghcr.io/rayone101/tsh-frontend:latest ./Frontend
+          docker rm -f tsh-frontend 2>/dev/null || true
+          docker run -d --name tsh-frontend --restart always -p 80:80 --add-host=host.docker.internal:host-gateway ghcr.io/rayone101/tsh-frontend:latest
           docker image prune -f

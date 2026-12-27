@@ -3,11 +3,11 @@ global:
   evaluation_interval: 15s
 
 scrape_configs:
-  # Microservice User (port 8762 en local, 8763 selon application.properties)
+  # Microservice User (port 8762)
   - job_name: 'user-service'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8762']
+      - targets: ['user:8762']
         labels:
           service: 'user'
           environment: 'dev'
@@ -16,7 +16,7 @@ scrape_configs:
   - job_name: 'gateway'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8083']
+      - targets: ['gateway:8083']
         labels:
           service: 'gateway'
           environment: 'dev'
@@ -25,7 +25,7 @@ scrape_configs:
   - job_name: 'eureka'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8761']
+      - targets: ['eureka:8761']
         labels:
           service: 'eureka'
           environment: 'dev'
@@ -34,7 +34,7 @@ scrape_configs:
   - job_name: 'housing-service'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8763']
+      - targets: ['housing:8763']
         labels:
           service: 'housing'
           environment: 'dev'

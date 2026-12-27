@@ -8,6 +8,8 @@ Java 17 / Spring Boot 3.3.5, Spring MVC, Spring Data JPA, PostgreSQL, Spring Sec
 
 Statuts : `PENDING` (création ou modification en attente), `APPROVED` (visible publiquement), `REJECTED` (refusée, motif obligatoire), `REMOVED` (retrait logique). Une modification du propriétaire remet l'annonce en attente et efface la note de modération. Seules les annonces `APPROVED` sont visibles publiquement et dans les favoris ; le propriétaire et un admin voient aussi ses annonces `PENDING`/`REJECTED` via `/mes-annonces` ou le détail. Une annonce `REMOVED` est masquée au public et au propriétaire (404) et exclue de `/mes-annonces` ; un admin peut encore la consulter.
 
+Dépôt de garantie : champ optionnel `deposit` (alias JSON accepté `depotGarantie`) dans la création/modification, persisté dans la colonne nullable `deposit_amount` (`NUMERIC(12,3)`). À la création, absent il reste `null` ; aucune valeur par défaut n'est inventée. Lors d'un `PUT`, un champ `deposit` absent du JSON conserve le dépôt existant, une valeur numérique le met à jour, et un `null` explicite l'efface. Une annonce existante conserve `null` après l'ajout de la colonne par Hibernate `update`.
+
 Photos : JPEG, PNG, WebP, maximum configuré par défaut à 5 Mo, et **6 photos maximum par annonce** (409 au-delà). PostgreSQL conserve les métadonnées et la clé objet ; l'objet est dans le bucket existant `tsh-housing`. Les URL de réponse sont construites avec `MINIO_PUBLIC_URL`, conformément à Marketplace. Le bucket doit permettre la lecture anonyme pour que les URL directes fonctionnent ; le Compose actuel configure une lecture publique pour ce bucket. Ajouter ou supprimer une photo sur une annonce non `PENDING` la repasse en `PENDING` et efface la note de modération.
 
 Favoris : ajout uniquement sur une annonce `APPROVED`, doublon `409`, suppression d'un favori existant (`404` si absent). La liste des favoris ne renvoie que les annonces `APPROVED`.
@@ -47,7 +49,7 @@ Les requêtes de création/modification utilisent JSON et toutes les réponses d
 | POST | `/api/logements` | JWT | Créer ; statut initial `PENDING` |
 | GET | `/api/logements` | Public | Annonces `APPROVED` |
 | GET | `/api/logements/recherche` | Public | Recherche combinée (`APPROVED` uniquement) |
-| GET | `/api/logements/{id}` | Public / propriétaire / admin | Détail ; le propriétaire et l'admin voient leur annonce non publiée ; `REMOVED` masquée aux non-admins |
+| GET | `/api/logements/{id}` | Public / propriétaire / admin | Détail contractuel à 8 champs pour MS-Contract ; le propriétaire et l'admin voient leur annonce non publiée ; `REMOVED` masquée aux non-admins |
 | PUT | `/api/logements/{id}` | JWT propriétaire ou admin | Modifier ; repasse en `PENDING`, efface la note, refuse `REMOVED` |
 | DELETE | `/api/logements/{id}` | JWT propriétaire ou admin | Retrait logique `REMOVED`, `204`, `409` si déjà retirée |
 | GET | `/api/logements/mes-annonces` | JWT | Annonces non `REMOVED` du sujet JWT (tous statuts) |
@@ -87,6 +89,56 @@ Content-Type: application/json
 ```
 
 Une création réussie renvoie `201` et un `ListingResponse` contenant notamment `id`, `ownerId`, `status: "PENDING"`, `createdAt`, `updatedAt` et `photos`. Les erreurs suivent RFC 7807 (`title`, `detail`, et `errors` pour les champs invalides) ; les cas métier renvoient `404` (introuvable/masqué), `403` (non propriétaire), `409` (doublon, limite de photos, état incompatible) ou `400` (requête mal formée).
+
+### Détail contractuel : `GET /api/logements/{id}`
+
+Endpoint stable destiné au préremplissage d'un bail et de son PDF par MS-Contract. Le paramètre de chemin `id` est un UUID. La réponse est un DTO dédié (`ListingContractResponse`), pas l'entité JPA, avec exactement ces champs :
+
+| Champ | Type | Origine |
+|---|---|---|
+| `id` | UUID | Identifiant du logement |
+| `proprietaireId` | UUID | UUID Keycloak (`sub` JWT) du propriétaire (`ownerId`) |
+| `titre` | string | Titre de l'annonce (`title`) |
+| `adresse` | string | Adresse complète composée de `address`, `district` (si présent) et `city`, sans segment dupliqué |
+| `typeLogement` | enum | Type réel persisté : `STUDIO`, `APARTMENT`, `HOUSE` ou `OTHER` |
+| `loyerMensuel` | nombre | Loyer mensuel (`rent`) |
+| `depotGarantie` | nombre ou `null` | Dépôt de garantie (`deposit_amount`), `null` s'il n'est pas renseigné |
+| `disponibilite` | booléen | `true` si l'annonce est `APPROVED` et que `availableFrom` est atteinte (aujourd'hui ou passée), sinon `false` |
+
+Règles d'accès (identiques à la modération existante) :
+
+- `APPROVED` : accessible sans authentification, `disponibilite` selon la date.
+- `PENDING` / `REJECTED` : accessibles uniquement au propriétaire (JWT dont `sub` = `ownerId`) ou à un admin (`ROLE_ADMIN`) ; `disponibilite` vaut `false`.
+- `REMOVED` : inaccessible au propriétaire et au public (`404`), encore consultable par un admin.
+
+Codes HTTP :
+
+- `200 OK` : logement trouvé et visible selon les règles ci-dessus.
+- `400 Bad Request` : UUID invalide (réponse RFC 7807 `Malformed request`).
+- `401 Unauthorized` : jeton porteur fourni invalide/expiré, ou appel d'une route protégée sans JWT.
+- `403 Forbidden` : réservé aux opérations protégées existantes (ex. modification par un non-propriétaire) ; ce GET masque les annonces non visibles en `404`.
+- `404 Not Found` : UUID inexistant ou annonce non visible selon les règles de modération.
+
+Exemple :
+
+```http
+GET /api/logements/8a7f4b2e-91c3-4d65-a821-5f9b2c6e1234
+```
+
+```json
+{
+  "id": "8a7f4b2e-91c3-4d65-a821-5f9b2c6e1234",
+  "proprietaireId": "2b9d7e4a-6c81-4f32-a521-9d8e7b6c5432",
+  "titre": "Appartement S+2 à El Manar",
+  "adresse": "El Manar 2, Tunis",
+  "typeLogement": "APARTMENT",
+  "loyerMensuel": 850.000,
+  "depotGarantie": 1700.000,
+  "disponibilite": true
+}
+```
+
+Note d'intégration : l'ancienne réponse détaillée (`ListingResponse`) n'est plus renvoyée par ce GET ; les listes, la recherche, `mes-annonces`, la modération et les mutations conservent `ListingResponse`. Le frontend en mode démo n'appelle pas ce détail en direct. MS-Contract doit prévoir un `depotGarantie` nul et vérifier la disponibilité au moment de la création du bail (pas de verrou inter-services).
 
 ## Tests et documentation interactive
 

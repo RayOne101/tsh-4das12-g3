@@ -17,6 +17,7 @@ import tn.esprit.tsh.housing.service.HousingService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springdoc.core.annotations.ParameterObject;
 @SecurityRequirement(name = "bearerAuth")
@@ -70,7 +71,8 @@ public class HousingController {
  ) {
   return service.mine(userId(jwt), pageable);
  }
- @GetMapping("/{id}") public ListingResponse get(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return service.get(id,optionalUserId(jwt),isAdmin(jwt));}
+ @Operation(summary = "Détail contractuel d'un logement", description = "Retourne les informations nécessaires au préremplissage d'un bail par MS-Contract. Visibilité : annonce APPROVED publique, PENDING/REJECTED propriétaire ou admin, REMOVED admin uniquement.")
+ @GetMapping("/{id}") public ListingContractResponse get(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return service.getContractInfo(id,optionalUserId(jwt),isAdmin(jwt));}
  @PutMapping("/{id}") public ListingResponse update(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody ListingRequest request){return service.update(id,userId(jwt),request,isAdmin(jwt));}
  @DeleteMapping("/{id}") public ResponseEntity<Void> remove(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){service.remove(id,userId(jwt),isAdmin(jwt));return ResponseEntity.noContent().build();}
  @PostMapping(value="/{id}/photos",consumes=MediaType.MULTIPART_FORM_DATA_VALUE) public ResponseEntity<PhotoResponse> addPhoto(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,@RequestParam("file") MultipartFile file){return ResponseEntity.status(HttpStatus.CREATED).body(service.addPhoto(id,userId(jwt),isAdmin(jwt),file));}

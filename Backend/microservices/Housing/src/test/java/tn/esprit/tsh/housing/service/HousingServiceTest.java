@@ -12,6 +12,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import tn.esprit.tsh.housing.dto.ListingContractResponse;
 import tn.esprit.tsh.housing.dto.ListingRequest;
 import tn.esprit.tsh.housing.dto.ListingResponse;
 import tn.esprit.tsh.housing.dto.PhotoResponse;
@@ -190,6 +191,22 @@ class HousingServiceTest {
         when(listings.findById(id)).thenReturn(Optional.of(listing));
         assertThrows(ResourceNotFoundException.class, () -> service.get(id, owner, false));
         assertDoesNotThrow(() -> service.get(id, null, true));
+    }
+
+    @Test
+    void getContractInfoUsesSameVisibilityRulesAndContractMapper() {
+        var mapped = new ListingContractResponse(id, owner, "Titre", "Adresse",
+                ListingType.STUDIO, new BigDecimal("600.000"), null, true);
+        when(listings.findById(id)).thenReturn(Optional.of(listing));
+        when(mapper.toContractResponse(listing)).thenReturn(mapped);
+
+        assertEquals(mapped, service.getContractInfo(id, null, false));
+        verify(mapper).toContractResponse(listing);
+
+        listing.setStatus(ListingStatus.PENDING);
+        assertThrows(ResourceNotFoundException.class, () -> service.getContractInfo(id, null, false));
+        assertDoesNotThrow(() -> service.getContractInfo(id, owner, false));
+        assertDoesNotThrow(() -> service.getContractInfo(id, null, true));
     }
 
     @Test

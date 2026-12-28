@@ -34,6 +34,8 @@ import tn.esprit.tsh.contract.repository.PaiementRepository;
 import tn.esprit.tsh.contract.repository.RecuPaiementRepository;
 import tn.esprit.tsh.contract.service.ContractEventProducer;
 import tn.esprit.tsh.contract.service.DocumentStorageService;
+import tn.esprit.tsh.contract.service.HousingClient;
+import tn.esprit.tsh.contract.service.ProfilClient;
 
 import java.util.List;
 import java.math.BigDecimal;
@@ -91,6 +93,12 @@ class ContractApiIntegrationTest {
     @MockBean
     private ContractEventProducer eventProducer;
 
+    @MockBean
+    private HousingClient housing;
+
+    @MockBean
+    private ProfilClient profils;
+
     @TestConfiguration
     static class JwtTestConfig {
         @Bean
@@ -104,9 +112,13 @@ class ContractApiIntegrationTest {
 
     @BeforeEach
     void setup() {
+        when(profils.courant(TENANT_ID)).thenReturn(new ProfilClient.Profil("Lina Test", "20000000"));
+        when(profils.courant(LANDLORD_ID)).thenReturn(new ProfilClient.Profil("Ali Test", null));
         recuRepository.deleteAll();
         paiementRepository.deleteAll();
         contratRepository.deleteAll();
+        when(housing.charger(HOUSING_ID)).thenReturn(new HousingClient.Logement(HOUSING_ID, LANDLORD_ID,
+                "Studio calme", "Rue des Jasmins, Ariana", "STUDIO", new BigDecimal("620.125"), new BigDecimal("500"), true));
     }
 
     @Test
@@ -123,6 +135,89 @@ class ContractApiIntegrationTest {
     }
 
     @Test
+    void bailDepuisAnnonceSansSaisieManuelle() throws Exception {
+        var body = """
+                {"logementId":"%s","dateDebut":"2027-01-01","dateFin":"2027-10-01"}
+                """.formatted(HOUSING_ID);
+        mockMvc.perform(post("/api/contrats").with(userToken(TENANT_ID, "ROLE_USER"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.locataireId").value(TENANT_ID.toString()))
+                .andExpect(jsonPath("$.proprietaireId").value(LANDLORD_ID.toString()))
+                .andExpect(jsonPath("$.adresseLogement").value("Rue des Jasmins, Ariana"))
+                .andExpect(jsonPath("$.loyerMensuel").value(620.125))
+                .andExpect(jsonPath("$.depotGarantie").value(500));
+        mockMvc.perform(post("/api/contrats").with(userToken(LANDLORD_ID, "ROLE_USER"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        for (String champ : List.of("\"proprietaireId\":\"" + STRANGER_ID + "\"", "\"loyerMensuel\":1", "\"depotGarantie\":0")) {
+            mockMvc.perform(post("/api/contrats").with(userToken(TENANT_ID, "ROLE_USER"))
+                            .contentType(MediaType.APPLICATION_JSON).content(body.replace("}", "," + champ + "}")))
+                    .andExpect(status().isConflict());
+        }
+        when(housing.charger(HOUSING_ID)).thenReturn(new HousingClient.Logement(HOUSING_ID, LANDLORD_ID,
+                "Studio", "Ariana", "STUDIO", BigDecimal.TEN, null, false));
+        mockMvc.perform(post("/api/contrats").with(userToken(TENANT_ID, "ROLE_USER"))
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isConflict());
+        assertThat(contratRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void accordProprietaireEtFinDuBail() throws Exception {
+        var id = creerBail();
+        var route = "/api/contrats/" + id;
+        var demande = new PaiementInitRequest(id, TypePaiement.LOYER, new BigDecimal("620.125"), null);
+        assertThatThrownBy(() -> paiements.initierPaiement(demande, TENANT_ID, false))
+                .isInstanceOf(ConflictException.class);
+        mockMvc.perform(post(route + "/generer-pdf").with(userToken(TENANT_ID, "ROLE_USER")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(route + "/resilier").with(userToken(STRANGER_ID, "ROLE_USER")))
+                .andExpect(status().isForbidden());
+        when(documentStorageService.uploadPdf(anyString(), any(byte[].class))).thenReturn("bail.pdf");
+        contrats.genererEtArchiverPdf(id, LANDLORD_ID, false);
+        contrats.genererEtArchiverPdf(id, LANDLORD_ID, false);
+        verify(documentStorageService).uploadPdf(anyString(), any(byte[].class));
+        mockMvc.perform(post(route + "/resilier").with(userToken(TENANT_ID, "ROLE_USER")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(route + "/resilier").with(userToken(LANDLORD_ID, "ROLE_USER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.statut").value("RESILIE"));
+        assertThatThrownBy(() -> paiements.initierPaiement(demande, TENANT_ID, false))
+                .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void clotureUniquementApresFin() {
+        var id = creerBail();
+        var bail = contratRepository.findById(id).orElseThrow();
+        bail.setStatut(StatutContrat.ACTIF);
+        bail.setDateFin(LocalDate.now().plusDays(30));
+        contratRepository.save(bail);
+        assertThatThrownBy(() -> contrats.terminer(id, LANDLORD_ID, true)).isInstanceOf(ConflictException.class);
+        bail.setDateDebut(LocalDate.now().minusMonths(6));
+        bail.setDateFin(LocalDate.now().minusDays(1));
+        contratRepository.save(bail);
+        assertThat(contrats.terminer(id, LANDLORD_ID, true).statut()).isEqualTo(StatutContrat.CLOTURE);
+    }
+
+    @Test
+    void deuxApprobationsConcurrentesUnSeulBailActif() {
+        var premier = creerBail();
+        var second = creerBail();
+        when(documentStorageService.uploadPdf(anyString(), any(byte[].class))).thenReturn("bail.pdf");
+        var autre = CompletableFuture.supplyAsync(() -> approuverSiLibre(premier));
+        assertThat(approuverSiLibre(second)).isNotEqualTo(autre.join());
+        verify(documentStorageService).uploadPdf(anyString(), any(byte[].class));
+    }
+
+    private boolean approuverSiLibre(UUID id) {
+        try {
+            contrats.genererEtArchiverPdf(id, LANDLORD_ID, false);
+            return true;
+        } catch (ConflictException ex) {
+            return false;
+        }
+    }
+
+    @Test
     void premierPdfActifEtEchecStockageConserveLeBrouillon() {
         UUID id = creerBail();
         when(documentStorageService.uploadPdf(anyString(), any(byte[].class)))
@@ -130,21 +225,29 @@ class ContractApiIntegrationTest {
                 .thenAnswer(invocation -> {
                     byte[] document = invocation.getArgument(1);
                     try (var pdf = Loader.loadPDF(document)) {
+                        var form = pdf.getDocumentCatalog().getAcroForm();
+                        assertThat(form.getField("locataireNom").getValueAsString()).isEqualTo("Lina Test");
+                        assertThat(form.getField("locataireTelephone").getValueAsString()).isEqualTo("20000000");
+                        assertThat(form.getField("bailleurNom").getValueAsString()).isEqualTo("Ali Test");
+                        assertThat(form.getField("adresseLogement").getValueAsString()).isEqualTo("Rue des Jasmins, Ariana");
+                        assertThat(form.getField("description").getValueAsString()).isEqualTo("Studio - Studio calme");
                         assertThat(new PDFTextStripper().getText(pdf))
                                 .contains("620.125 TND", "agent municipal", "légalisation des signatures et les cachets")
                                 .doesNotContain("Statut : ACTIF");
                     }
                     return "contrats/" + id + "/bail.pdf";
                 });
-        assertThatThrownBy(() -> contrats.genererEtArchiverPdf(id, TENANT_ID, false))
+        assertThatThrownBy(() -> contrats.genererEtArchiverPdf(id, LANDLORD_ID, false))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(contrats.getContrat(id, TENANT_ID, false).statut()).isEqualTo(StatutContrat.BROUILLON);
-        assertThat(contrats.genererEtArchiverPdf(id, TENANT_ID, false).statut()).isEqualTo(StatutContrat.ACTIF);
+        assertThat(contrats.genererEtArchiverPdf(id, LANDLORD_ID, false).statut()).isEqualTo(StatutContrat.ACTIF);
     }
 
     @Test
     void paiementsConcurrentsEtWebhooksRetardes() {
         UUID bail = creerBail();
+        when(documentStorageService.uploadPdf(anyString(), any(byte[].class))).thenReturn("bail.pdf");
+        contrats.genererEtArchiverPdf(bail, LANDLORD_ID, false);
         var montant = new BigDecimal("620.125");
         var invalide = new PaiementInitRequest(bail, TypePaiement.LOYER, BigDecimal.ONE, null);
         assertThatThrownBy(() -> paiements.initierPaiement(invalide, TENANT_ID, false))
@@ -153,6 +256,7 @@ class ContractApiIntegrationTest {
         var premier = paiements.initierPaiement(demande, TENANT_ID, false);
         assertThatThrownBy(() -> paiements.initierPaiement(demande, TENANT_ID, false))
                 .isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> contrats.terminer(bail, LANDLORD_ID, false)).isInstanceOf(ConflictException.class);
         var echec = new PaiementWebhookRequest(premier.referenceTransaction(), StatutPaiement.ECHOUE);
         assertThat(paiements.traiterWebhook(echec, "test-webhook-secret").recu()).isNull();
         var paiement = paiements.initierPaiement(demande, TENANT_ID, false);
@@ -167,12 +271,14 @@ class ContractApiIntegrationTest {
         var retard = new PaiementWebhookRequest(paiement.referenceTransaction(), StatutPaiement.ECHOUE);
         assertThat(paiements.traiterWebhook(retard, "test-webhook-secret").statut()).isEqualTo(StatutPaiement.VALIDE);
         assertThat(recuRepository.count()).isOne();
-        verify(documentStorageService).uploadPdf(anyString(), any(byte[].class));
+        verify(documentStorageService, times(2)).uploadPdf(anyString(), any(byte[].class));
         verify(eventProducer).publierEvenement("PAYMENT_VALIDATED", paiement.id(), LANDLORD_ID);
     }
 
     @Test
     void fullContractAndPaymentWorkflowWithIdempotentWebhook() throws Exception {
+        when(housing.charger(HOUSING_ID)).thenReturn(new HousingClient.Logement(HOUSING_ID, LANDLORD_ID,
+                "Studio", "Ariana", "STUDIO", new BigDecimal("620"), new BigDecimal("620"), true));
         when(documentStorageService.uploadPdf(anyString(), any(byte[].class)))
                 .thenAnswer(inv -> "http://localhost:9000/tsh-contracts/" + inv.getArgument(0));
         when(documentStorageService.downloadPdf(anyString()))

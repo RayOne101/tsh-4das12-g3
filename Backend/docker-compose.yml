@@ -370,6 +370,12 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
       CONTRACT_PORT: 8765
+      HOUSING_URL: http://housing:8763
+      PROFIL_URL: http://user:8762
+      PAYMENT_MODE: ${PAYMENT_MODE:-WEBHOOK}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_RETURN_URL: ${STRIPE_RETURN_URL:-http://localhost:5173/app/contrats}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_contrats
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}

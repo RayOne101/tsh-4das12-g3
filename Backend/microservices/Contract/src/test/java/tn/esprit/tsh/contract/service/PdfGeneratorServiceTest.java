@@ -37,7 +37,7 @@ class PdfGeneratorServiceTest {
             assertThat(new PDFTextStripper().getText(doc)).contains("01/09/2026 au 30/06/2027",
                     "Signature du bailleur", "Signature du locataire", contrat.getId().toString());
             var form = doc.getDocumentCatalog().getAcroForm();
-            assertThat(form.getFields()).hasSize(17);
+            assertThat(form.getFields()).hasSize(19);
             for (var field : form.getFields()) {
                 var widget = field.getWidgets().get(0);
                 assertThat(widget.isPrinted()).isTrue();

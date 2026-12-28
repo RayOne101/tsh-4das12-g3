@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react'
 import { ListingCard } from '@/components/ListingCard'
+import { AnnoncesBail } from '@/components/LogementsBail'
+import { USE_MOCKS } from '@/lib/api'
 import { ButtonLink } from '@/components/ButtonLink'
 import { EmptyState, Skeleton } from '@/components/ui'
 import { MyListingsInline } from '@/components/MyListingsInline'
@@ -225,10 +227,15 @@ export function HousingSearch() {
           <h1 className="display text-[clamp(2.2rem,4.6vw,3.8rem)]">
             Trouve ta prochaine <span className="font-serif italic text-clay-deep">adresse.</span>
           </h1>
+          {!USE_MOCKS && <div className="mt-6">
+            <h2 className="mb-3 text-lg font-semibold">Annonces publiées · Location et bail</h2>
+            <AnnoncesBail />
+          </div>}
         </div>
       </section>
 
       <section className="mx-auto w-full max-w-[88rem] px-5 py-8 sm:px-8 lg:px-12">
+        {!USE_MOCKS && <h2 className="mb-4 text-lg font-semibold">Exemples de logements · Démonstration</h2>}
         <div className="grid gap-8 md:grid-cols-[16rem_1fr] lg:grid-cols-[17rem_1fr]">
           <aside className="hidden md:block">
             <div className="sticky top-24 rounded-[1.6rem] border border-ink/[0.06] bg-white p-5">

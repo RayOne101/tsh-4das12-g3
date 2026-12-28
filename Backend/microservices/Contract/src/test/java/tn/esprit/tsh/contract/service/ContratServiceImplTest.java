@@ -41,6 +41,13 @@ class ContratServiceImplTest {
     @Mock
     private ContractEventProducer eventProducer;
 
+    @Mock
+    private HousingClient housing;
+
+    @Mock
+    private ProfilClient profils;
+    @Mock
+    private tn.esprit.tsh.contract.repository.PaiementRepository paiements;
     private ContratServiceImpl contratService;
 
     private final UUID logementId = UUID.randomUUID();
@@ -50,16 +57,23 @@ class ContratServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(profils.courant(any())).thenReturn(new ProfilClient.Profil("Test", null));
         contratService = new ContratServiceImpl(
                 contratRepository,
                 pdfGeneratorService,
                 documentStorageService,
-                eventProducer
+                eventProducer, housing, profils, paiements
         );
+    }
+
+    private void annonceDisponible() {
+        when(housing.charger(logementId)).thenReturn(new HousingClient.Logement(logementId, proprietaireId,
+                "Studio", "La Marsa", "STUDIO", new BigDecimal("620"), new BigDecimal("620"), true));
     }
 
     @Test
     void creerContratSavesDraftAndPublishesKafkaEvent() {
+        annonceDisponible();
         ContratCreateRequest request = new ContratCreateRequest(
                 logementId,
                 locataireId,
@@ -79,11 +93,12 @@ class ContratServiceImplTest {
 
         assertThat(response.id()).isNotNull();
         assertThat(response.statut()).isEqualTo(StatutContrat.BROUILLON);
-        verify(eventProducer).publierEvenement(eq("CONTRACT_CREATED"), eq(response.id()), eq(locataireId));
+        verify(eventProducer).publierEvenement(eq("CONTRACT_CREATED"), eq(response.id()), eq(proprietaireId));
     }
 
     @Test
     void creerContratRejectsNonParticipantAndInvalidDates() {
+        annonceDisponible();
         ContratCreateRequest request = new ContratCreateRequest(
                 logementId, locataireId, proprietaireId,
                 new BigDecimal("620.000"), new BigDecimal("620.000"),
@@ -116,7 +131,8 @@ class ContratServiceImplTest {
                 .statut(StatutContrat.BROUILLON)
                 .build();
 
-        when(contratRepository.findById(contratId)).thenReturn(Optional.of(contrat));
+        annonceDisponible();
+        when(contratRepository.verrouillerLogement(contratId)).thenReturn(java.util.List.of(contrat));
         when(pdfGeneratorService.genererContratPdf(contrat)).thenReturn(new byte[]{1, 2, 3});
         when(documentStorageService.uploadPdf(eq("contrats/" + contratId + "/bail.pdf"), any(byte[].class)))
                 .thenReturn("http://localhost:9000/tsh-contracts/contrats/" + contratId + "/bail.pdf");
@@ -138,7 +154,7 @@ class ContratServiceImplTest {
                 .proprietaireId(proprietaireId)
                 .statut(StatutContrat.CLOTURE)
                 .build();
-        when(contratRepository.findById(contratId)).thenReturn(Optional.of(closed));
+        when(contratRepository.verrouillerLogement(contratId)).thenReturn(java.util.List.of(closed));
 
         assertThatThrownBy(() -> contratService.genererEtArchiverPdf(contratId, proprietaireId, false))
                 .isInstanceOf(ConflictException.class);

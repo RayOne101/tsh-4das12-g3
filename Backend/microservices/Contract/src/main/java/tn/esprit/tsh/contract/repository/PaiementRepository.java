@@ -22,6 +22,8 @@ public interface PaiementRepository extends JpaRepository<Paiement, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Paiement> findForUpdateById(UUID id);
 
+    boolean existsByContratIdAndStatut(UUID contratId, StatutPaiement statut);
+
     boolean existsByContratIdAndTypePaiementAndStatutIn(UUID contratId, TypePaiement type,
                                                       List<StatutPaiement> statuts);
 

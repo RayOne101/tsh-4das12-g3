@@ -70,8 +70,8 @@ public class PaiementServiceImpl implements IPaiementService {
         if (!isAdmin && !callerId.equals(contrat.getLocataireId())) {
             throw new ForbiddenOperationException("Seul le locataire du bail peut initier un paiement");
         }
-        if (contrat.getStatut() == StatutContrat.RESILIE || contrat.getStatut() == StatutContrat.CLOTURE) {
-            throw new ConflictException("Impossible d'initier un paiement sur un contrat resilie ou cloture");
+        if (contrat.getStatut() != StatutContrat.ACTIF) {
+            throw new ConflictException("Le paiement nécessite un bail actif approuvé par le propriétaire.");
         }
 
         if (request.typePaiement() == TypePaiement.LOYER && request.montant().compareTo(contrat.getLoyerMensuel()) != 0

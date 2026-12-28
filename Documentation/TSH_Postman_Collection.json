@@ -22,6 +22,16 @@
       "type": "string"
     },
     {
+      "key": "logementId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "proprietaireToken",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "adminToken",
       "value": "",
       "type": "string"
@@ -326,32 +336,19 @@
     },
     {
       "name": "5. Contrats et paiements",
-      "description": "Exécuter les deux connexions du dossier 1. Le compte étudiant joue le locataire et le compte admin le propriétaire. Les étapes 5.5 et 5.6 utilisent PAYMENT_MODE=SIMULATION. Pour WEBHOOK, utiliser les deux requêtes du dossier 6 à leur place.",
+      "description": "Se connecter en étudiant et définir logementId avec un logement publié et disponible appartenant à un autre compte. Définir proprietaireToken localement avec le jeton du propriétaire de cette annonce. Les étapes 5.5 et 5.6 utilisent PAYMENT_MODE=SIMULATION. Pour WEBHOOK, utiliser les deux requêtes du dossier 6 à leur place.",
       "item": [
         {
           "name": "5.1 Créer le bail",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "function subject(key) {",
-                  "  const payload = pm.collectionVariables.get(key).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
-                  "  return JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='))).sub;",
-                  "}",
-                  "pm.variables.set('locataireId', subject('userToken'));",
-                  "pm.variables.set('proprietaireId', subject('adminToken'));"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set('contratId', pm.response.json().id);"
+                  "pm.collectionVariables.set('contratId', pm.response.json().id);",
+                  "pm.collectionVariables.set('loyerBail', pm.response.json().loyerMensuel);"
                 ]
               }
             }
@@ -371,12 +368,12 @@
             "url": "{{gatewayUrl}}/api/contrats",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"logementId\": \"{{$guid}}\",\n  \"locataireId\": \"{{locataireId}}\",\n  \"proprietaireId\": \"{{proprietaireId}}\",\n  \"loyerMensuel\": 620.125,\n  \"depotGarantie\": 500,\n  \"dateDebut\": \"2026-09-01\",\n  \"dateFin\": \"2027-06-30\"\n}"
+              "raw": "{\n  \"logementId\": \"{{logementId}}\",\n  \"dateDebut\": \"2026-09-01\",\n  \"dateFin\": \"2027-06-30\"\n}"
             }
           }
         },
         {
-          "name": "5.2 Générer le PDF",
+          "name": "5.2 Approuver et générer le PDF",
           "event": [
             {
               "listen": "test",
@@ -394,7 +391,7 @@
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
+                "value": "Bearer {{proprietaireToken}}"
               }
             ],
             "url": "{{gatewayUrl}}/api/contrats/{{contratId}}/generer-pdf"
@@ -455,7 +452,7 @@
             "url": "{{gatewayUrl}}/api/paiements",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"contratId\": \"{{contratId}}\",\n  \"typePaiement\": \"LOYER\",\n  \"montant\": 620.125\n}"
+              "raw": "{\n  \"contratId\": \"{{contratId}}\",\n  \"typePaiement\": \"LOYER\",\n  \"montant\": {{loyerBail}}\n}"
             }
           }
         },
@@ -529,7 +526,7 @@
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
+                "value": "Bearer {{proprietaireToken}}"
               }
             ],
             "url": "{{gatewayUrl}}/api/paiements?contratId={{contratId}}"
@@ -596,7 +593,7 @@
             "url": "{{gatewayUrl}}/api/paiements/webhook",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"referenceTransaction\": \"{{referenceTransaction}}\",\n  \"statut\": \"VALIDE\",\n  \"montant\": 620.125,\n  \"devise\": \"TND\"\n}"
+              "raw": "{\n  \"referenceTransaction\": \"{{referenceTransaction}}\",\n  \"statut\": \"VALIDE\",\n  \"montant\": {{loyerBail}},\n  \"devise\": \"TND\"\n}"
             }
           }
         },
@@ -629,7 +626,7 @@
             "url": "{{gatewayUrl}}/api/paiements/webhook",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"referenceTransaction\": \"{{referenceTransaction}}\",\n  \"statut\": \"VALIDE\",\n  \"montant\": 620.125,\n  \"devise\": \"TND\"\n}"
+              "raw": "{\n  \"referenceTransaction\": \"{{referenceTransaction}}\",\n  \"statut\": \"VALIDE\",\n  \"montant\": {{loyerBail}},\n  \"devise\": \"TND\"\n}"
             }
           }
         }

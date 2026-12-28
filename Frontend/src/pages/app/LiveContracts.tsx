@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Copy, CreditCard, Download, ExternalLink, FileText, Plus, Receipt, RefreshCw, Wallet } from 'lucide-react'
+import { CreditCard, Download, ExternalLink, FileText, Plus, Receipt, RefreshCw, Wallet } from 'lucide-react'
+import { AnnoncesBail, FicheBail } from '@/components/LogementsBail'
 import { PageHeader, Panel } from '@/components/AppBits'
 import { Modal } from '@/components/Modal'
 import { EmptyState, Pill, StatCard } from '@/components/ui'
@@ -17,73 +18,47 @@ const devise = new Intl.NumberFormat('fr-TN', { minimumFractionDigits: 3, maximu
 const montant = (value: number) => `${devise.format(value)} DT`
 const date = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/')
 const reference = (id: string) => 'Bail ' + id.slice(0, 8).toUpperCase()
-const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
-
-function BailForm({ subject, busy, onSave }: {
-  subject: string
+function BailForm({ initialId, busy, onSave }: {
+  initialId: string | null
   busy: boolean
   onSave: (data: NouveauBail) => void
 }) {
-  const [locataire, setLocataire] = useState(true)
+  const [id, setId] = useState(initialId)
   const [debut, setDebut] = useState('')
   const [error, setError] = useState('')
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const autre = String(form.get('autre')).toLowerCase()
-    const fin = String(form.get('fin'))
-    if (autre === subject.toLowerCase()) return setError('Choisis une autre personne pour ce bail.')
-    if (fin <= debut) return setError('La fin du bail doit suivre sa date de début.')
-    setError('')
-    onSave({
-      logementId: String(form.get('logement')),
-      locataireId: locataire ? subject : autre,
-      proprietaireId: locataire ? autre : subject,
-      loyerMensuel: Number(form.get('loyer')),
-      depotGarantie: Number(form.get('depot')),
-      dateDebut: debut,
-      dateFin: fin,
-    })
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-4 text-sm">
-      <label className="block">
-        <span className="field-label">Mon rôle dans ce bail</span>
-        <select className="field" value={locataire ? 'locataire' : 'proprietaire'}
-          onChange={(event) => setLocataire(event.target.value === 'locataire')}>
-          <option value="locataire">Locataire</option>
-          <option value="proprietaire">Propriétaire</option>
-        </select>
-      </label>
-      <label className="block">
-        <span className="field-label">Identifiant {locataire ? 'du propriétaire' : 'du locataire'}</span>
-        <input name="autre" className="field" required pattern={uuid} placeholder="UUID du compte Keycloak" />
-        <span className="mt-1 block text-xs text-ink-soft">L’autre personne peut le copier depuis son espace Contrats.</span>
-      </label>
-      <label className="block">
-        <span className="field-label">Identifiant du logement</span>
-        <input name="logement" className="field" required pattern={uuid} placeholder="UUID du logement" />
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label><span className="field-label">Loyer mensuel (DT)</span>
-          <input className="field" name="loyer" type="number" min="0.01" max="999999999.999" step="0.001" required />
-        </label>
-        <label><span className="field-label">Dépôt de garantie (DT)</span>
-          <input className="field" name="depot" type="number" min="0" max="999999999.999" step="0.001" defaultValue="0" required />
-        </label>
-        <label><span className="field-label">Début du bail</span>
-          <input className="field" type="date" value={debut} onChange={(event) => setDebut(event.target.value)} required />
-        </label>
-        <label><span className="field-label">Fin du bail</span>
-          <input className="field" type="date" name="fin" min={debut} required />
-        </label>
-      </div>
-      {error && <p role="alert" className="text-rust">{error}</p>}
-      <button className="btn-primary w-full" disabled={busy}>Créer le brouillon</button>
-    </form>
-  )
+  if (!id) return <AnnoncesBail choisir={setId} />
+  return <div className="space-y-4 text-sm">
+    <button disabled={busy} className="link-underline" onClick={() => {
+      setId(null)
+      setDebut('')
+      setError('')
+    }}>Choisir un autre logement</button>
+    <FicheBail id={id} formulaire={bien => (
+      <form className="space-y-4" onSubmit={event => {
+        event.preventDefault()
+        const fin = String(new FormData(event.currentTarget).get('fin'))
+        if (fin <= debut) return setError('La fin du bail doit suivre sa date de début.')
+        setError('')
+        onSave({
+          logementId: bien.id, proprietaireId: bien.proprietaireId,
+          loyerMensuel: bien.loyerMensuel, depotGarantie: bien.depotGarantie ?? 0,
+          dateDebut: debut, dateFin: fin,
+        })
+      }}>
+        <p>Le propriétaire recevra ta demande avec ton nom. Après son accord, le PDF reprendra vos noms et téléphones disponibles. Les signatures se font sur papier.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label><span className="field-label">Début du bail</span>
+            <input className="field" type="date" value={debut} onChange={event => setDebut(event.target.value)} required />
+          </label>
+          <label><span className="field-label">Fin du bail</span>
+            <input className="field" type="date" name="fin" min={debut} required />
+          </label>
+        </div>
+        {error && <p role="alert" className="text-rust">{error}</p>}
+        <button className="btn-primary w-full" disabled={busy}>Envoyer au propriétaire</button>
+      </form>
+    )} />
+  </div>
 }
 
 function HostedCheckout({ url, stripeEur, busy, onCheck }: {
@@ -143,6 +118,16 @@ export function LiveContracts({ subject }: { subject: string }) {
   const [paiements, setPaiements] = useState<Paiement[]>([])
   const [filtre, setFiltre] = useState('')
   const [creating, setCreating] = useState(false)
+  const logement = params.get('logement')
+  function fermerCreation() {
+    setCreating(false)
+    if (logement) {
+      const next = new URLSearchParams(params)
+      next.delete('logement')
+      setParams(next, { replace: true })
+    }
+  }
+  const [decision, setDecision] = useState<{ bail: Bail, action: 'resilier' | 'cloturer' | 'approuver', label: string } | null>(null)
   const [detail, setDetail] = useState<Bail | null>(null)
   const [checkout, setCheckout] = useState<Paiement | null>(null)
   const [checkoutMessage, setCheckoutMessage] = useState('')
@@ -260,13 +245,6 @@ export function LiveContracts({ subject }: { subject: string }) {
           </button>
         </>
       } />
-      <button className="mb-5 flex max-w-full items-center gap-2 text-left text-xs text-ink-soft"
-        onClick={() => run(async () => {
-          await navigator.clipboard.writeText(subject)
-          toast('Identifiant copié', 'success')
-        })}>
-        <Copy className="size-4 shrink-0" /><span className="break-all">Mon identifiant · {subject}</span>
-      </button>
 
       {loading ? <p role="status">Chargement des baux…</p> : error ? (
         <Panel><p role="alert">Chargement impossible · {error}</p>
@@ -297,9 +275,11 @@ export function LiveContracts({ subject }: { subject: string }) {
           </div>
           {tab === 'Contrats' ? (
             <div className="space-y-3">
-              {!baux.length && <EmptyState title="Aucun bail" description="Crée ton premier bail avec l’identifiant de l’autre partie." icon={<FileText />} />}
+              {!baux.length && <EmptyState title="Aucun bail" description="Choisis un logement dans Nouveau bail pour préparer ton contrat." icon={<FileText />} />}
               {baux.map((bail) => {
                 const locataire = bail.locataireId === subject
+                const brouillon = bail.statut === 'BROUILLON'
+                const expire = bail.dateFin < new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Tunis' }).format(new Date())
                 const operations = paiements.filter((p) => p.contratId === bail.id)
                 const loyerEnCours = operations.find((p) => p.typePaiement === 'LOYER' && p.statut === 'EN_ATTENTE')
                 const depotDu = bail.depotGarantie > 0 && !operations.some((p) =>
@@ -309,9 +289,10 @@ export function LiveContracts({ subject }: { subject: string }) {
                     <div className="flex flex-wrap justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
-                          <h2 className="font-semibold">{reference(bail.id)}</h2>
-                          <Pill tone={bail.statut === 'ACTIF' ? 'sage' : 'neutral'}>{statutsBail[bail.statut]}</Pill>
+                          <h2 className="font-semibold">{bail.titreLogement || reference(bail.id)}</h2>
+                          <Pill tone={bail.statut === 'ACTIF' ? 'sage' : 'neutral'}>{bail.statut === 'RESILIE' && !bail.urlPdfMinio ? 'Demande fermée' : statutsBail[bail.statut]}</Pill>
                         </div>
+                        {bail.titreLogement && <p className="mt-2 text-sm">{bail.adresseLogement} · {reference(bail.id)}</p>}
                         <p className="mt-2 text-xs text-ink-soft">{locataire ? 'Locataire' : 'Propriétaire'} · Du {date(bail.dateDebut)} au {date(bail.dateFin)}</p>
                       </div>
                       <div><strong className="text-lg">{montant(bail.loyerMensuel)}</strong> / mois
@@ -320,17 +301,29 @@ export function LiveContracts({ subject }: { subject: string }) {
                     </div>
                     {(bail.statut === 'BROUILLON' || bail.statut === 'ACTIF') && (
                       <p className="mt-3 text-sm text-ink-soft">
-                        Complétez et imprimez le PDF. Le propriétaire et le locataire signent devant l’agent municipal.
+                        {brouillon
+                          ? locataire ? 'Demande envoyée. Le PDF et le paiement seront disponibles après accord du propriétaire.'
+                            : (bail.nomLocataire || 'Un locataire') + ' souhaite louer ton logement. Vérifie les dates et les montants avant de répondre.'
+                          : 'Complétez et imprimez le PDF. Le propriétaire et le locataire signent devant l’agent municipal.'}
                       </p>
                     )}
                     <div className="mt-4 flex flex-wrap gap-2 border-t border-ink/10 pt-4">
                       <button className="btn-ghost btn-sm" onClick={() => setDetail(bail)}>Détails</button>
-                      {bail.statut === 'BROUILLON' && (
-                        <button className="btn-ink btn-sm" disabled={busy} onClick={() => run(async () => {
-                          const updated = await contratsApi.generer(bail.id)
-                          setBaux((current) => current.map((b) => b.id === updated.id ? updated : b))
-                          toast('PDF prêt. Télécharge-le pour le compléter et l’imprimer.', 'success')
-                        })}>Générer le bail PDF</button>
+                      {brouillon && !locataire && (
+                        <button className="btn-ink btn-sm" disabled={busy} onClick={() =>
+                          setDecision({ bail, action: 'approuver', label: 'Approuver et générer le PDF' })}>Approuver et générer le PDF</button>
+                      )}
+                      {brouillon && (
+                        <button className="btn-ghost btn-sm" disabled={busy} onClick={() =>
+                          setDecision({ bail, action: 'resilier', label: locataire ? 'Retirer la demande' : 'Refuser la demande' })}>
+                          {locataire ? 'Retirer la demande' : 'Refuser la demande'}
+                        </button>
+                      )}
+                      {!locataire && bail.statut === 'ACTIF' && (
+                        <button className="btn-ghost btn-sm" disabled={busy} onClick={() =>
+                          setDecision({ bail, action: expire ? 'cloturer' : 'resilier', label: expire ? 'Clôturer le bail' : 'Résilier le bail' })}>
+                          {expire ? 'Clôturer le bail' : 'Résilier le bail'}
+                        </button>
                       )}
                       {bail.urlPdfMinio && (
                         <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run(() => contratsApi.telecharger('contrat', bail.id))}>
@@ -380,20 +373,42 @@ export function LiveContracts({ subject }: { subject: string }) {
         </>
       )}
 
-      <Modal open={creating} onClose={() => !busy && setCreating(false)} title="Nouveau bail" size="lg">
-        <BailForm subject={subject} busy={busy} onSave={(data) => run(async () => {
+      <Modal open={creating || (!!logement && !loading && !error && !stripeReturn)} onClose={() => !busy && fermerCreation()} title="Nouveau bail" size="lg">
+        <BailForm key={logement} initialId={logement} busy={busy} onSave={(data) => run(async () => {
           const bail = await contratsApi.creer(data)
           setBaux((current) => [bail, ...current])
-          setCreating(false)
+          fermerCreation()
           setTab('Contrats')
-          toast('Brouillon créé.', 'success')
+          toast('Demande envoyée au propriétaire.', 'success')
         })} />
+      </Modal>
+      <Modal open={!!decision} onClose={() => !busy && setDecision(null)} title={decision?.label ?? 'Confirmer'}>
+        {decision && <div className="space-y-4 text-sm">
+          <p><strong>{decision.bail.titreLogement || reference(decision.bail.id)}</strong><br />
+            {decision.bail.nomLocataire} · Du {date(decision.bail.dateDebut)} au {date(decision.bail.dateFin)}</p>
+          <p>Loyer mensuel de {montant(decision.bail.loyerMensuel)} · Dépôt de {montant(decision.bail.depotGarantie)}</p>
+          <p>{decision.action === 'approuver'
+            ? 'Ton accord active le bail sur TSH et ouvre les paiements. Le PDF reprend vos noms et téléphones disponibles. Il reste à le signer sur papier.'
+            : decision.bail.statut === 'BROUILLON' ? 'Cette demande sera fermée définitivement.'
+              : 'Cette action met fin aux paiements sur TSH. Le PDF et les reçus restent accessibles. Confirme uniquement si la fin du bail est convenue entre vous.'}</p>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-ghost" disabled={busy} onClick={() => setDecision(null)}>Annuler</button>
+            <button className="btn-primary" disabled={busy} onClick={() => run(async () => {
+              const updated = decision.action === 'approuver'
+                ? await contratsApi.generer(decision.bail.id)
+                : await contratsApi.terminer(decision.bail.id, decision.action)
+              setBaux(current => current.map(b => b.id === updated.id ? updated : b))
+              setDecision(null)
+              toast(updated.statut === 'ACTIF' ? 'Bail approuvé. Le PDF est prêt.' : 'Dossier fermé.', 'success')
+            })}>{decision.label}</button>
+          </div>
+        </div>}
       </Modal>
       <Modal open={!!detail} onClose={() => setDetail(null)} title="Détails du bail">
         {detail && <dl className="space-y-3 text-sm">
           {Object.entries({
-            Bail: detail.id, Logement: detail.logementId, Locataire: detail.locataireId,
-            Propriétaire: detail.proprietaireId, Période: date(detail.dateDebut) + ' – ' + date(detail.dateFin),
+            Bail: detail.id, Logement: detail.titreLogement || detail.logementId, Adresse: detail.adresseLogement || 'Non renseignée', Locataire: detail.nomLocataire || detail.locataireId,
+            Propriétaire: detail.nomProprietaire || detail.proprietaireId, Période: date(detail.dateDebut) + ' – ' + date(detail.dateFin),
             Loyer: montant(detail.loyerMensuel), Dépôt: montant(detail.depotGarantie),
           }).map(([key, value]) => <div key={key}><dt className="field-label">{key}</dt><dd className="break-all">{value}</dd></div>)}
         </dl>}
@@ -406,6 +421,8 @@ export function LiveContracts({ subject }: { subject: string }) {
       }} title={checkout?.urlPaiement ? 'Paiement par carte' : 'Paiement'}>
         {checkout && <div className="space-y-4 text-sm">
           <p>{reference(checkout.contratId)} · {types[checkout.typePaiement]}</p>
+          {baux.filter(b => b.id === checkout.contratId && b.titreLogement).map(b =>
+            <p key={b.id}><strong>{b.titreLogement}</strong><br />{b.adresseLogement}</p>)}
           <p className="text-3xl font-semibold">{montant(checkout.montant)}</p>
           {checkout.simulationACloturer ? (
             <>

@@ -17,7 +17,6 @@ import org.springframework.test.web.servlet.MvcResult;
 import tn.esprit.tsh.marketplace.repository.AnnonceMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.DemandeMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.MessageMeubleRepository;
-import tn.esprit.tsh.marketplace.repository.NotificationMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.PaiementMeubleRepository;
 
 import java.util.List;
@@ -40,9 +39,6 @@ class AnnonceMeubleControllerTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private NotificationMeubleRepository notificationRepository;
-
-    @Autowired
     private PaiementMeubleRepository paiementRepository;
 
     @Autowired
@@ -63,7 +59,6 @@ class AnnonceMeubleControllerTest {
 
     @BeforeEach
     void cleanDb() {
-        notificationRepository.deleteAll();
         paiementRepository.deleteAll();
         messageRepository.deleteAll();
         demandeRepository.deleteAll();

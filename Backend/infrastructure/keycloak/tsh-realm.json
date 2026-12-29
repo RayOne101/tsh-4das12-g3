@@ -2,14 +2,27 @@
   "realm": "tsh",
   "displayName": "Trusted Student Housing",
   "enabled": true,
-  "sslRequired": "none",
+  "sslRequired": "external",
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
-  "resetPasswordAllowed": false,
+  "resetPasswordAllowed": true,
+  "loginTheme": "tsh",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr"],
+  "defaultLocale": "fr",
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "noreply@tsh.tn",
+    "fromDisplayName": "TSH Platform",
+    "ssl": "false",
+    "starttls": "false",
+    "auth": "false"
+  },
   "accessTokenLifespan": 900,
   "ssoSessionIdleTimeout": 1800,
   "roles": {
@@ -49,14 +62,18 @@
       "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false,
       "redirectUris": [
-        "http://localhost:5173/*"
+        "http://localhost:5173/*",
+        "http://192.168.1.105/*",
+        "http://192.168.1.105:5173/*"
       ],
       "webOrigins": [
-        "http://localhost:5173"
+        "http://localhost:5173",
+        "http://192.168.1.105",
+        "http://192.168.1.105:5173"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*"
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://192.168.1.105/*##http://192.168.1.105:5173/*"
       }
     },
     {
@@ -71,14 +88,18 @@
       "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false,
       "redirectUris": [
-        "http://localhost:5173/admin/callback"
+        "http://localhost:5173/admin/callback",
+        "http://192.168.1.105/admin/callback",
+        "http://192.168.1.105:5173/admin/callback"
       ],
       "webOrigins": [
-        "http://localhost:5173"
+        "http://localhost:5173",
+        "http://192.168.1.105",
+        "http://192.168.1.105:5173"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*"
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://192.168.1.105/*##http://192.168.1.105:5173/*"
       }
     },
     {
@@ -114,45 +135,6 @@
       "clientRoles": {
         "realm-management": ["manage-users"]
       }
-    },
-    {
-      "username": "admin@tsh.tn",
-      "enabled": true,
-      "email": "admin@tsh.tn",
-      "emailVerified": true,
-      "firstName": "Admin",
-      "lastName": "TSH",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "admin123",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "ROLE_USER",
-        "ROLE_ADMIN"
-      ],
-      "requiredActions": []
-    },
-    {
-      "username": "etudiant@tsh.tn",
-      "enabled": true,
-      "email": "etudiant@tsh.tn",
-      "emailVerified": true,
-      "firstName": "Etudiant",
-      "lastName": "Test",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "etudiant123",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "ROLE_USER"
-      ],
-      "requiredActions": []
     }
   ]
 }

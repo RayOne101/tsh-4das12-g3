@@ -1,6 +1,9 @@
+
 package tn.esprit.tsh.marketplace.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -34,6 +37,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/meubles/annonces")
 @Tag(name = "Annonces meubles", description = "Publication, recherche et gestion des annonces de meubles")
+@ApiResponse(responseCode = "401", description = "Jeton JWT manquant ou invalide")
 public class AnnonceMeubleController {
 
     private final IAnnonceMeubleService service;
@@ -42,9 +46,9 @@ public class AnnonceMeubleController {
     private final UserEventConsumer userEventConsumer;
 
     public AnnonceMeubleController(IAnnonceMeubleService service,
-                                   MediaStorageService mediaStorageService,
-                                   UserClient userClient,
-                                   UserEventConsumer userEventConsumer) {
+            MediaStorageService mediaStorageService,
+            UserClient userClient,
+            UserEventConsumer userEventConsumer) {
         this.service = service;
         this.mediaStorageService = mediaStorageService;
         this.userClient = userClient;
@@ -53,14 +57,23 @@ public class AnnonceMeubleController {
 
     @PostMapping
     @Operation(summary = "Publier une annonce de meuble")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Annonce creee"),
+            @ApiResponse(responseCode = "400", description = "Donnees invalides (validation / echangeContre manquant)")
+    })
     public ResponseEntity<AnnonceResponse> creer(@AuthenticationPrincipal Jwt jwt,
-                                                 @Valid @RequestBody AnnonceRequest dto) {
+            @Valid @RequestBody AnnonceRequest dto) {
         AnnonceResponse cree = service.creer(JwtUtils.userId(jwt), JwtUtils.nomUtilisateur(jwt), dto);
         return ResponseEntity.status(HttpStatus.CREATED).body(cree);
     }
 
     @PostMapping(value = "/avec-photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Publier une annonce de meuble avec photo obligatoire (MinIO)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Annonce creee et photo stockee dans MinIO"),
+            @ApiResponse(responseCode = "400", description = "Champs ou fichier image invalides (>2 Mo / format non supporte)"),
+            @ApiResponse(responseCode = "502", description = "Stockage MinIO indisponible")
+    })
     public ResponseEntity<AnnonceResponse> creerAvecPhoto(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam("titre") String titre,
@@ -87,7 +100,8 @@ public class AnnonceMeubleController {
         if (echangeContre != null && echangeContre.trim().length() > 250) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Objet d'echange trop long (250 caracteres max)");
         }
-        AnnonceRequest dto = new AnnonceRequest(titre, description, categorie, typeOffre, etat, prix, ville, echangeContre);
+        AnnonceRequest dto = new AnnonceRequest(titre, description, categorie, typeOffre, etat, prix, ville,
+                echangeContre);
         AnnonceResponse cree = service.creerAvecPhoto(JwtUtils.userId(jwt), JwtUtils.nomUtilisateur(jwt), dto, fichier);
         return ResponseEntity.status(HttpStatus.CREATED).body(cree);
     }
@@ -140,31 +154,53 @@ public class AnnonceMeubleController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Detail d'une annonce")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Annonce trouvee"),
+            @ApiResponse(responseCode = "404", description = "Annonce introuvable ou retiree")
+    })
     public ResponseEntity<AnnonceResponse> detail(@PathVariable UUID id) {
         return ResponseEntity.ok(service.trouver(id));
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Modifier son annonce")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Annonce modifiee"),
+            @ApiResponse(responseCode = "400", description = "Donnees invalides"),
+            @ApiResponse(responseCode = "403", description = "Interdit : seul le vendeur peut modifier"),
+            @ApiResponse(responseCode = "404", description = "Annonce introuvable")
+    })
     public ResponseEntity<AnnonceResponse> modifier(@AuthenticationPrincipal Jwt jwt,
-                                                    @PathVariable UUID id,
-                                                    @Valid @RequestBody AnnonceRequest dto) {
+            @PathVariable UUID id,
+            @Valid @RequestBody AnnonceRequest dto) {
         return ResponseEntity.ok(service.modifier(id, JwtUtils.userId(jwt), dto));
     }
 
     @PatchMapping("/{id}/statut")
     @Operation(summary = "Changer le statut d'une annonce (ACTIVE, RESERVEE, VENDUE)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Statut mis a jour"),
+            @ApiResponse(responseCode = "400", description = "Statut invalide"),
+            @ApiResponse(responseCode = "403", description = "Interdit : seul le vendeur peut changer le statut"),
+            @ApiResponse(responseCode = "404", description = "Annonce introuvable")
+    })
     public ResponseEntity<AnnonceResponse> changerStatut(@AuthenticationPrincipal Jwt jwt,
-                                                         @PathVariable UUID id,
-                                                         @Valid @RequestBody StatutRequest dto) {
+            @PathVariable UUID id,
+            @Valid @RequestBody StatutRequest dto) {
         return ResponseEntity.ok(service.changerStatut(id, JwtUtils.userId(jwt), dto.statut()));
     }
 
     @PostMapping(value = "/{id}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Televerser la photo d'une annonce (MinIO)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Photo mise a jour"),
+            @ApiResponse(responseCode = "400", description = "Image invalide"),
+            @ApiResponse(responseCode = "403", description = "Interdit : seul le vendeur peut modifier la photo"),
+            @ApiResponse(responseCode = "404", description = "Annonce introuvable")
+    })
     public ResponseEntity<AnnonceResponse> televerserPhoto(@AuthenticationPrincipal Jwt jwt,
-                                                           @PathVariable UUID id,
-                                                           @RequestParam("file") MultipartFile fichier) {
+            @PathVariable UUID id,
+            @RequestParam("file") MultipartFile fichier) {
         UUID uid = JwtUtils.userId(jwt);
         service.verifierProprietaire(id, uid);
         String photoUrl = mediaStorageService.uploadPhoto(id, fichier);
@@ -173,6 +209,11 @@ public class AnnonceMeubleController {
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Retirer une annonce (vendeur ou admin)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Annonce retiree (suppression logique)"),
+            @ApiResponse(responseCode = "403", description = "Interdit : vendeur ou ROLE_ADMIN requis"),
+            @ApiResponse(responseCode = "404", description = "Annonce introuvable")
+    })
     public ResponseEntity<Void> retirer(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         service.retirer(id, JwtUtils.userId(jwt), JwtUtils.estAdmin(jwt));
         return ResponseEntity.noContent().build();
@@ -180,6 +221,10 @@ public class AnnonceMeubleController {
 
     @GetMapping("/vendeur/me")
     @Operation(summary = "Profil vendeur recupere en synchrone depuis le microservice User (OpenFeign)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Profil recupere depuis User"),
+            @ApiResponse(responseCode = "503", description = "Microservice User indisponible")
+    })
     public ResponseEntity<UserProfileDto> profilVendeurSync() {
         try {
             return ResponseEntity.ok(userClient.getMonProfil());

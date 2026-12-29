@@ -1,6 +1,8 @@
 package tn.esprit.tsh.marketplace.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -19,6 +21,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/meubles")
 @Tag(name = "Paiements meubles", description = "Processus de paiement simule pour les meubles en vente")
+@ApiResponse(responseCode = "401", description = "Jeton JWT manquant ou invalide")
 public class PaiementMeubleController {
 
     private final IPaiementMeubleService service;
@@ -29,6 +32,12 @@ public class PaiementMeubleController {
 
     @PostMapping("/annonces/{annonceId}/payer")
     @Operation(summary = "Payer un meuble en vente (simulation sans Stripe)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Paiement valide (PAYE ou EN_ATTENTE_LIVRAISON)"),
+            @ApiResponse(responseCode = "400", description = "Annonce non VENTE, non ACTIVE, auto-achat ou format carte invalide"),
+            @ApiResponse(responseCode = "402", description = "Paiement refuse (carte expiree ou Luhn invalide, statut ECHOU)"),
+            @ApiResponse(responseCode = "404", description = "Annonce introuvable")
+    })
     public ResponseEntity<PaiementResponse> payer(@AuthenticationPrincipal Jwt jwt,
                                                   @PathVariable UUID annonceId,
                                                   @Valid @RequestBody PaiementRequest dto) {

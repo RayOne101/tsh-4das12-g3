@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
+import { signInErrorMessage } from '@/lib/oidc'
 
 /**
  * Connexion de la console d'administration : interface separee de celle des
@@ -15,8 +16,8 @@ export function AdminLogin() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<'credentials' | 'role' | null>(
-    params.get('erreur') === 'role' ? 'role' : null,
+  const [error, setError] = useState<string | null>(
+    params.get('erreur') === 'role' ? 'Ce compte n’a pas le rôle administrateur.' : null,
   )
 
   const returnTo = params.get('returnTo') ?? '/admin'
@@ -37,7 +38,11 @@ export function AdminLogin() {
         await signIn('admin', email.trim(), password, { requireAdmin: true })
         navigate(returnTo, { replace: true })
       } catch (err) {
-        setError(err instanceof Error && err.message === 'ROLE_ADMIN requis' ? 'role' : 'credentials')
+        setError(
+          err instanceof Error && err.message === 'ROLE_ADMIN requis'
+            ? 'Ce compte n’a pas le rôle administrateur.'
+            : signInErrorMessage(err),
+        )
       } finally {
         setLoading(false)
       }
@@ -96,9 +101,7 @@ export function AdminLogin() {
 
           {error && (
             <p className="mt-4 rounded-xl border border-rust/25 bg-rust-soft/60 px-3 py-2 text-[11.5px] text-rust">
-              {error === 'role'
-                ? 'Ce compte n’a pas le rôle administrateur.'
-                : 'E-mail ou mot de passe incorrect.'}
+              {error}
             </p>
           )}
 

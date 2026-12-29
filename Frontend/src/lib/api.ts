@@ -38,7 +38,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+async function apiResponse(path: string, init: RequestInit = {}, authenticated = true): Promise<Response> {
   const headers = new Headers(init.headers)
   const token = authenticated ? currentAccessToken() : null
   if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -87,8 +87,114 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, authenti
     }
     throw new ApiError(message, fields, response.status)
   }
+  return response
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+  const response = await apiResponse(path, init, authenticated)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+export interface NouveauBail {
+  logementId: string
+  proprietaireId: string
+  loyerMensuel: number
+  depotGarantie: number
+  dateDebut: string
+  dateFin: string
+}
+
+export interface Bail extends NouveauBail {
+  nomLocataire: string | null
+  nomProprietaire: string | null
+  id: string
+  locataireId: string
+  titreLogement: string | null
+  adresseLogement: string | null
+  typeLogement: string | null
+  statut: 'BROUILLON' | 'ACTIF' | 'RESILIE' | 'CLOTURE'
+  urlPdfMinio: string | null
+}
+
+export interface LogementBail {
+  id: string
+  proprietaireId: string
+  titre: string
+  adresse: string
+  typeLogement: 'APARTMENT' | 'STUDIO' | 'HOUSE' | 'OTHER'
+  loyerMensuel: number
+  depotGarantie: number | null
+  disponibilite: boolean
+}
+
+interface AnnonceBail {
+  id: string
+  title: string
+  city: string
+  district: string | null
+  rent: number
+  photos: { url: string }[]
+}
+
+export const logementsApi = {
+  annonces: (page: number, signal: AbortSignal) =>
+    apiFetch<{ content: AnnonceBail[]; totalPages: number }>(`/logements?page=${page}&size=6`, { signal }, false),
+  detail: (id: string, signal: AbortSignal) =>
+    apiFetch<LogementBail>(`/logements/${encodeURIComponent(id)}`, { signal }, false),
+}
+
+export type NaturePaiement = 'DEPOT_GARANTIE' | 'LOYER' | 'CHARGES'
+
+export interface Paiement {
+  id: string
+  contratId: string
+  payeurId: string
+  typePaiement: NaturePaiement
+  statut: 'EN_ATTENTE' | 'VALIDE' | 'ECHOUE' | 'REMBOURSE'
+  datePaiement: string
+  referenceTransaction: string
+  montant: number
+  modePaiement: 'SIMULATION' | 'KONNECT' | 'STRIPE' | null
+  simulationACloturer: boolean
+  montantStripeEur: number | null
+  urlPaiement: string | null
+  recu: { numeroRecu: string; dateGeneration: string } | null
+}
+
+function postJson<T>(path: string, data: unknown) {
+  return apiFetch<T>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+}
+
+export const contratsApi = {
+  lister: (signal: AbortSignal) => apiFetch<Bail[]>('/contrats', { signal }),
+  creer: (bail: NouveauBail) => postJson<Bail>('/contrats', bail),
+  terminer: (id: string, action: 'resilier' | 'cloturer') => apiFetch<Bail>(`/contrats/${id}/${action}`, { method: 'POST' }),
+  generer: (id: string) => apiFetch<Bail>(`/contrats/${id}/generer-pdf`, { method: 'POST' }),
+  historique: (signal: AbortSignal) => apiFetch<Paiement[]>('/paiements', { signal }),
+  initier: (contratId: string, typePaiement: NaturePaiement, montant: number) =>
+    postJson<Paiement>('/paiements', { contratId, typePaiement, montant }),
+  simuler: (id: string, resultat: 'VALIDE' | 'ECHOUE') =>
+    apiFetch<Paiement>(`/paiements/${id}/simulation?resultat=${resultat}`, { method: 'POST' }),
+  actualiser: (id: string) =>
+    apiFetch<Paiement>(`/paiements/${id}/actualiser`, { method: 'POST' }),
+  async telecharger(type: 'contrat' | 'recu', id: string) {
+    const path = type === 'contrat' ? `/contrats/${id}/document` : `/paiements/${id}/recu`
+    const response = await apiResponse(path)
+    if (!response.headers.get('Content-Type')?.includes('application/pdf')) {
+      throw new Error('Le document PDF est indisponible.')
+    }
+    const url = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${type}-${id}.pdf`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+  },
 }
 
 export interface TransportProfileInput {
@@ -175,6 +281,18 @@ export function registerAccount(params: ProfileUpdate & { password: string; file
 /** Enregistre le profil après une inscription effectuée dans Keycloak. */
 export function registerProfile(nom: string, email: string, telephone: string | null) {
   return updateProfile({ nom, email, telephone })
+}
+
+export function requestPasswordReset(email: string) {
+  return apiFetch<{ message: string }>(
+    '/utilisateurs/forgot-password',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    },
+    false,
+  )
 }
 
 // ─── Marketplace (Meubles) ────────────────────────────────────────────────────

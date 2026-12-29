@@ -22,6 +22,26 @@ services:
       timeout: 5s
       retries: 10
 
+  # Initialise aussi les volumes existants, sans toucher aux autres bases.
+  contract-db-init:
+    image: postgres:16-alpine
+    depends_on:
+      postgres-user:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres-user
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    command:
+      - sh
+      - -ec
+      - |
+        psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT 'CREATE DATABASE tsh_contrats'
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'tsh_contrats')
+        \gexec
+        SQL
+
   pgweb:
     image: sosedoff/pgweb:latest
     container_name: tsh-pgweb
@@ -84,7 +104,9 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:8085}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}
+      KC_HOSTNAME_STRICT: "true"
+      KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: "true"
       KC_DB: postgres
       KC_DB_URL: ${KEYCLOAK_DB_URL:-jdbc:postgresql://postgres-user:5432/keycloak}
@@ -97,6 +119,34 @@ services:
       - "8085:8080"
     volumes:
       - ./infrastructure/keycloak/tsh-realm.json:/opt/keycloak/data/import/tsh-realm.json:ro
+      - ./infrastructure/keycloak/themes/tsh:/opt/keycloak/themes/tsh:ro
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: tsh-mailpit
+    restart: always
+    environment:
+      MP_WEBROOT: /mail/
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+  keycloak-smtp-init:
+    image: curlimages/curl:8.11.1
+    container_name: tsh-keycloak-smtp-init
+    depends_on:
+      - keycloak
+      - mailpit
+    environment:
+      KC_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KC_PASS: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        until TOKEN=$$(curl -sf -X POST "http://keycloak:8080/realms/master/protocol/openid-connect/token" -d "grant_type=password" -d "client_id=admin-cli" -d "username=$$KC_ADMIN" -d "password=$$KC_PASS" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p') && [ -n "$$TOKEN" ]; do sleep 3; done
+        curl -sf -X PUT "http://keycloak:8080/admin/realms/tsh" -H "Authorization: Bearer $$TOKEN" -H "Content-Type: application/json" -d '{"resetPasswordAllowed":true,"sslRequired":"external","loginTheme":"tsh","internationalizationEnabled":true,"supportedLocales":["fr"],"defaultLocale":"fr","smtpServer":{"host":"mailpit","port":"1025","from":"noreply@tsh.tn","fromDisplayName":"TSH Platform","ssl":"false","starttls":"false","auth":"false"}}'
+    restart: "no"
 
   # -------------------------------------------------------------
   # KAFKA (Bus de messages asynchrone - mode KRaft sans Zookeeper)
@@ -111,7 +161,7 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:9092,PLAINTEXT_INTERNAL://:29092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${KAFKA_PUBLIC_HOST:-localhost}:9092,PLAINTEXT_INTERNAL://kafka:29092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
@@ -198,12 +248,130 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
     entrypoint: >
       /bin/sh -c "
-      for db in tsh_contrats tsh_furniture tsh_transport; do
+      for db in tsh_contrats tsh_furniture tsh_transport tsh_logements tsh_coloc; do
         psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -tc \"SELECT 1 FROM pg_database WHERE datname = '$$db'\" | grep -q 1 ||
         psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -c \"CREATE DATABASE $$db;\";
       done;
       "
     restart: "no"
+
+  # -------------------------------------------------------------
+  # EUREKA SERVICE REGISTRY (Port 8761)
+  # -------------------------------------------------------------
+  eureka:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: infrastructure/Eureka
+    container_name: tsh-eureka
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      EUREKA_INSTANCE_HOSTNAME: eureka
+
+  # -------------------------------------------------------------
+  # API GATEWAY (Port 8083)
+  # -------------------------------------------------------------
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: infrastructure/Gateway
+    container_name: tsh-gateway
+    restart: unless-stopped
+    depends_on:
+      eureka:
+        condition: service_started
+    ports:
+      - "8083:8083"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      GATEWAY_PORT: 8083
+      EUREKA_URL: http://eureka:8761/eureka/
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+
+  # -------------------------------------------------------------
+  # MICROSERVICE USER (Port 8762)
+  # -------------------------------------------------------------
+  user:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/User
+    container_name: tsh-user-service
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      eureka:
+        condition: service_started
+      minio:
+        condition: service_started
+      kafka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8762:8762"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_users
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      EUREKA_URL: http://eureka:8761/eureka/
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      MINIO_URL: http://minio:9000
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+  # -------------------------------------------------------------
+  # MICROSERVICE HOUSING (Port 8763)
+  # -------------------------------------------------------------
+  housing:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Housing
+    container_name: tsh-housing-service
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      eureka:
+        condition: service_started
+      minio:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8763:8763"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      HOUSING_PORT: 8763
+      DB_URL: jdbc:postgresql://postgres-user:5432/tsh_logements
+      DB_USERNAME: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      EUREKA_URL: http://eureka:8761/eureka/
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      MINIO_URL: http://minio:9000
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
 
   # -------------------------------------------------------------
   # MICROSERVICE CONTRACT (Port 8765)
@@ -230,17 +398,24 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
       CONTRACT_PORT: 8765
+      HOUSING_URL: http://housing:8763
+      PROFIL_URL: http://user:8762
+      PAYMENT_MODE: ${PAYMENT_MODE:-WEBHOOK}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_RETURN_URL: ${STRIPE_RETURN_URL:-http://localhost:5173/app/contrats}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_contrats
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      EUREKA_URL: ${EUREKA_URL:-http://host.docker.internal:8761/eureka/}
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
-      EUREKA_INSTANCE_HOSTNAME: localhost
-      KEYCLOAK_ISSUER_URI: http://localhost:8085/realms/tsh
+      EUREKA_URL: http://eureka:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      EUREKA_INSTANCE_HOSTNAME: ${EUREKA_INSTANCE_HOSTNAME:-localhost}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       MINIO_URL: http://minio:9000
-      MINIO_PUBLIC_URL: http://localhost:9000
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
@@ -272,21 +447,89 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
       MARKETPLACE_PORT: 8768
       MARKETPLACE_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_furniture
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      EUREKA_URL: ${EUREKA_URL:-http://host.docker.internal:8761/eureka/}
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
-      EUREKA_INSTANCE_HOSTNAME: localhost
-      KEYCLOAK_ISSUER_URI: http://localhost:8085/realms/tsh
+      EUREKA_URL: http://eureka:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      EUREKA_INSTANCE_HOSTNAME: ${EUREKA_INSTANCE_HOSTNAME:-localhost}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       MINIO_URL: http://minio:9000
-      MINIO_PUBLIC_URL: http://localhost:9000
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+  # -------------------------------------------------------------
+  # MICROSERVICE COLOCATION (Port 8764)
+  # -------------------------------------------------------------
+  colocation:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Colocation
+    container_name: tsh-colocation-service
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      eureka:
+        condition: service_started
+      kafka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8764:8764"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      COLOCATION_PORT: 8764
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_coloc
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      EUREKA_URL: http://eureka:8761/eureka/
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+  # -------------------------------------------------------------
+  # MICROSERVICE TRANSPORT (Port 8769)
+  # -------------------------------------------------------------
+  transport:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Transport
+    container_name: tsh-transport-service
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      eureka:
+        condition: service_started
+      kafka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8769:8769"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      TRANSPORT_PORT: 8769
+      TRANSPORT_DB_URL: jdbc:postgresql://postgres-user:5432/tsh_transport
+      TRANSPORT_DB_USER: ${POSTGRES_USER:-postgres}
+      TRANSPORT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      EUREKA_URL: http://eureka:8761/eureka/
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
 
 volumes:
   postgres_user_data:

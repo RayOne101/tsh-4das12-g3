@@ -11,6 +11,11 @@ import java.util.UUID;
 public record ContratResponse(
         UUID id,
         UUID logementId,
+        String titreLogement,
+        String adresseLogement,
+        String typeLogement,
+        String nomLocataire,
+        String nomProprietaire,
         UUID locataireId,
         UUID proprietaireId,
         BigDecimal loyerMensuel,
@@ -25,6 +30,11 @@ public record ContratResponse(
         return new ContratResponse(
                 c.getId(),
                 c.getLogementId(),
+                c.getTitreLogement(),
+                c.getAdresseLogement(),
+                c.getTypeLogement(),
+                c.getNomLocataire(),
+                c.getNomProprietaire(),
                 c.getLocataireId(),
                 c.getProprietaireId(),
                 c.getLoyerMensuel(),

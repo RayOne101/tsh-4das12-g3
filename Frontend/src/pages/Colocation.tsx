@@ -20,11 +20,13 @@ import { ButtonLink } from '@/components/ButtonLink'
 import { Modal } from '@/components/Modal'
 import { EmptyState } from '@/components/ui'
 import { MyListingsInline } from '@/components/MyListingsInline'
+import { USE_MOCKS } from '@/lib/api'
 import { colocProfiles, listings, TND, type ColocProfile } from '@/lib/data'
 import { useAuth } from '@/lib/auth'
 import { useFavorites } from '@/lib/favorites'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { ColocationConnected } from '@/pages/ColocationConnected'
 
 const cities = ['Toutes', 'Tunis', 'La Marsa', 'Ariana', 'Sousse', 'Monastir', 'Sfax']
 const budgets = [
@@ -54,7 +56,12 @@ const quiz = [
   },
 ]
 
+/** Données de démonstration, ou microservice Colocation si VITE_USE_MOCKS=false. */
 export function Colocation() {
+  return USE_MOCKS ? <ColocationDemo /> : <ColocationConnected />
+}
+
+function ColocationDemo() {
   const { toast } = useToast()
   const { isAuthenticated } = useAuth()
   const { favorites, toggleFavorite, isFavorite } = useFavorites()

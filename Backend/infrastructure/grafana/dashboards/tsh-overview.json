@@ -29,7 +29,7 @@
       "title": "Swagger UI (Gateway)",
       "tooltip": "Documentation API centralisee",
       "type": "link",
-      "url": "http://localhost:8083/swagger-ui.html"
+      "url": "http://192.168.1.105:8083/swagger-ui.html"
     },
     {
       "icon": "cloud",
@@ -37,7 +37,7 @@
       "title": "Eureka (8761)",
       "tooltip": "Annuaire des microservices",
       "type": "link",
-      "url": "http://localhost:8761"
+      "url": "http://192.168.1.105:8761"
     },
     {
       "icon": "bolt",
@@ -45,7 +45,7 @@
       "title": "Zipkin (9411)",
       "tooltip": "Traces distribuees HTTP",
       "type": "link",
-      "url": "http://localhost:9411"
+      "url": "http://192.168.1.105:9411"
     },
     {
       "icon": "exchange",
@@ -53,7 +53,7 @@
       "title": "Kafka UI (8088)",
       "tooltip": "Topics et messages Kafka",
       "type": "link",
-      "url": "http://localhost:8088"
+      "url": "http://192.168.1.105:8088"
     },
     {
       "icon": "database",
@@ -61,7 +61,7 @@
       "title": "MinIO (9001)",
       "tooltip": "Stockage S3 avatars et medias",
       "type": "link",
-      "url": "http://localhost:9001"
+      "url": "http://192.168.1.105:9001"
     },
     {
       "icon": "database",
@@ -69,7 +69,7 @@
       "title": "PgWeb (8082)",
       "tooltip": "Base de donnees PostgreSQL",
       "type": "link",
-      "url": "http://localhost:8082"
+      "url": "http://192.168.1.105:8082"
     },
     {
       "icon": "lock",
@@ -77,7 +77,7 @@
       "title": "Keycloak (8085)",
       "tooltip": "Gestion des identites IAM",
       "type": "link",
-      "url": "http://localhost:8085"
+      "url": "http://192.168.1.105:8085"
     }
   ],
   "templating": {
@@ -133,7 +133,7 @@
           },
           "decimals": 0,
           "mappings": [],
-          "max": 10,
+          "max": 8,
           "min": 0,
           "thresholds": {
             "mode": "absolute",
@@ -148,7 +148,7 @@
               },
               {
                 "color": "green",
-                "value": 3
+                "value": 6
               }
             ]
           },
@@ -177,12 +177,12 @@
         },
         "textMode": "value"
       },
-      "title": "Services Actifs (/10)",
+      "title": "Services Actifs (/8)",
       "type": "stat",
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "count(up == 1) or vector(0)",
+          "expr": "count(max by (job) (up) == 1) or vector(0)",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -228,10 +228,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 4,
         "x": 4,
-        "y": 1
+        "y": 1,
+        "w": 5,
+        "h": 2
       },
       "id": 2,
       "options": {
@@ -252,7 +252,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"eureka\"}",
+          "expr": "max(up{job=\"eureka\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -298,10 +298,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 8,
-        "y": 1
+        "x": 9,
+        "y": 1,
+        "w": 5,
+        "h": 2
       },
       "id": 3,
       "options": {
@@ -322,7 +322,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"gateway\"}",
+          "expr": "max(up{job=\"gateway\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -368,10 +368,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 12,
-        "y": 1
+        "x": 14,
+        "y": 1,
+        "w": 5,
+        "h": 2
       },
       "id": 4,
       "options": {
@@ -392,7 +392,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"user-service\"}",
+          "expr": "max(up{job=\"user-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -438,10 +438,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 16,
-        "y": 1
+        "x": 19,
+        "y": 1,
+        "w": 5,
+        "h": 2
       },
       "id": 5,
       "options": {
@@ -462,7 +462,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"housing-service\"}",
+          "expr": "max(up{job=\"housing-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -508,10 +508,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 20,
-        "y": 1
+        "x": 4,
+        "y": 3,
+        "w": 5,
+        "h": 2
       },
       "id": 6,
       "options": {
@@ -532,7 +532,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"colocation-service\"}",
+          "expr": "max(up{job=\"colocation-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -578,10 +578,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 4,
-        "y": 3
+        "x": 9,
+        "y": 3,
+        "w": 5,
+        "h": 2
       },
       "id": 7,
       "options": {
@@ -602,7 +602,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"contract-service\"}",
+          "expr": "max(up{job=\"contract-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -648,150 +648,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 8,
-        "y": 3
-      },
-      "id": 8,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value"
-      },
-      "title": "Communication (8766)",
-      "type": "stat",
-      "targets": [
-        {
-          "datasource": "Prometheus",
-          "expr": "up{job=\"communication-service\"}",
-          "refId": "A",
-          "legendFormat": "",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "datasource": "Prometheus",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [
-            {
-              "options": {
-                "0": {
-                  "color": "semi-dark-red",
-                  "text": "OFF"
-                },
-                "1": {
-                  "color": "green",
-                  "text": "UP"
-                }
-              },
-              "type": "value"
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "semi-dark-red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 12,
-        "y": 3
-      },
-      "id": 9,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value"
-      },
-      "title": "Review (8767)",
-      "type": "stat",
-      "targets": [
-        {
-          "datasource": "Prometheus",
-          "expr": "up{job=\"review-service\"}",
-          "refId": "A",
-          "legendFormat": "",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "datasource": "Prometheus",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [
-            {
-              "options": {
-                "0": {
-                  "color": "semi-dark-red",
-                  "text": "OFF"
-                },
-                "1": {
-                  "color": "green",
-                  "text": "UP"
-                }
-              },
-              "type": "value"
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "semi-dark-red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 16,
-        "y": 3
+        "x": 14,
+        "y": 3,
+        "w": 5,
+        "h": 2
       },
       "id": 10,
       "options": {
@@ -812,7 +672,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"marketplace-service\"}",
+          "expr": "max(up{job=\"marketplace-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -858,10 +718,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 4,
-        "x": 20,
-        "y": 3
+        "x": 19,
+        "y": 3,
+        "w": 5,
+        "h": 2
       },
       "id": 11,
       "options": {
@@ -882,7 +742,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "up{job=\"transport-service\"}",
+          "expr": "max(up{job=\"transport-service\"})",
           "refId": "A",
           "legendFormat": "",
           "instant": true
@@ -937,7 +797,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "process_uptime_seconds{job=\"$service\"}",
+          "expr": "max(process_uptime_seconds{job=\"$service\"})",
           "refId": "A"
         }
       ]
@@ -995,7 +855,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "process_cpu_usage{job=\"$service\"} * 100",
+          "expr": "max(process_cpu_usage{job=\"$service\"}) * 100",
           "refId": "A"
         }
       ]
@@ -1094,7 +954,7 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "jvm_threads_live_threads{job=\"$service\"}",
+          "expr": "max(jvm_threads_live_threads{job=\"$service\"})",
           "refId": "A"
         }
       ]
@@ -1376,25 +1236,25 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "hikaricp_connections_active{job=\"$service\"}",
+          "expr": "max(hikaricp_connections_active{job=\"$service\"})",
           "legendFormat": "Actives",
           "refId": "A"
         },
         {
           "datasource": "Prometheus",
-          "expr": "hikaricp_connections_idle{job=\"$service\"}",
+          "expr": "max(hikaricp_connections_idle{job=\"$service\"})",
           "legendFormat": "Inactives",
           "refId": "B"
         },
         {
           "datasource": "Prometheus",
-          "expr": "hikaricp_connections_pending{job=\"$service\"}",
+          "expr": "max(hikaricp_connections_pending{job=\"$service\"})",
           "legendFormat": "En attente",
           "refId": "C"
         },
         {
           "datasource": "Prometheus",
-          "expr": "hikaricp_connections_max{job=\"$service\"}",
+          "expr": "max(hikaricp_connections_max{job=\"$service\"})",
           "legendFormat": "Max Pool",
           "refId": "D"
         }
@@ -1565,13 +1425,13 @@
       "targets": [
         {
           "datasource": "Prometheus",
-          "expr": "process_cpu_usage{job=\"$service\"} * 100",
+          "expr": "max(process_cpu_usage{job=\"$service\"}) * 100",
           "legendFormat": "CPU Application (%)",
           "refId": "A"
         },
         {
           "datasource": "Prometheus",
-          "expr": "system_cpu_usage{job=\"$service\"} * 100",
+          "expr": "max(system_cpu_usage{job=\"$service\"}) * 100",
           "legendFormat": "CPU Systeme (%)",
           "refId": "B"
         }

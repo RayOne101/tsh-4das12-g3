@@ -103,7 +103,7 @@ class UtilisateurApiIntegrationTest {
         mockMvc.perform(post("/api/utilisateurs/inscriptions")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"nom":"Test TSH","email":"test@tsh.tn","password":"test123","role":"admin"}
+                                {"nom":"Test TSH","email":"test@tsh.tn","telephone":"+216 22 123 456","password":"test123","role":"admin"}
                                 """))
                 .andExpect(status().isBadRequest());
     }
@@ -114,6 +114,7 @@ class UtilisateurApiIntegrationTest {
         mockMvc.perform(multipart("/api/utilisateurs/register").file(file)
                         .param("nom", "Test TSH")
                         .param("email", "test@tsh.tn")
+                        .param("telephone", "+216 22 123 456")
                         .param("password", "Valid123!")
                         .param("role", "admin"))
                 .andExpect(status().isBadRequest())

@@ -14,6 +14,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Send,
   Sofa,
   Trash2,
   User,
@@ -71,7 +72,7 @@ const mockItems: MarketplaceItem[] = furniture.map((item) => ({
 
 export function Marketplace() {
   const { toast } = useToast()
-  const { isAuthenticated, userId } = useAuth()
+  const { isAuthenticated, userId, session } = useAuth()
   const { favorites, toggleFavorite } = useFavorites()
   const [onlyFavorites, setOnlyFavorites] = useState(false)
   const [activeView, setActiveView] = useState<'catalog' | MarketplaceSpaceTab>('catalog')
@@ -103,7 +104,7 @@ export function Marketplace() {
   const [demandePrix, setDemandePrix] = useState('')
   const [sendingDemande, setSendingDemande] = useState(false)
 
-  const currentUserSub = userId
+  const currentUserSub = userId ?? session?.subject ?? null
 
   const loadRealData = useCallback(async () => {
     if (!realMode || !isAuthenticated || !currentUserSub) {
@@ -193,7 +194,7 @@ export function Marketplace() {
   const openDetail = async (item: MarketplaceItem) => {
     setDemandeMessage('')
     setDemandePrix(item.offerType === 'Vente' ? String(item.price) : '')
-    setShowChatInDetail(item.offerType !== 'Vente')
+    setShowChatInDetail(false)
     setShowOfferInDetail(false)
     setSelected(item)
     if (realMode) {
@@ -307,10 +308,8 @@ export function Marketplace() {
               Connecte-toi pour accéder au Marketplace
             </h2>
             <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
-              Une fois connecté (ex.{' '}
-              <code className="rounded bg-cream px-1.5 py-0.5 text-ink">etudiant@tsh.tn</code> /{' '}
-              <code className="rounded bg-cream px-1.5 py-0.5 text-ink">etudiant123</code>), tu verras tous
-              les meubles publiés par la communauté et tu pourras acheter, discuter ou publier.
+              Une fois connecté, tu verras les meubles publiés par la communauté et tu pourras acheter,
+              discuter ou publier.
             </p>
             <Link to="/connexion?returnTo=/meubles" className="btn-primary mt-5 inline-flex">
               <LogIn className="size-4" />
@@ -829,8 +828,8 @@ export function Marketplace() {
                 </div>
               ) : realMode && selected.raw ? (
                 <div className="space-y-3 pt-1">
-                  {selected.raw.typeOffre === 'VENTE' && (
-                    <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {selected.raw.typeOffre === 'VENTE' && (
                       <button
                         type="button"
                         onClick={() => {
@@ -843,49 +842,27 @@ export function Marketplace() {
                         <CreditCard className="size-4" />
                         Acheter maintenant ({TND(selected.price)})
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowChatInDetail((v) => !v)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-ink transition hover:border-ink/30"
-                      >
-                        <MessageCircle className="size-4" />
-                        Discuter
-                      </button>
-                    </div>
-                  )}
-
-                  {showChatInDetail && (
-                    <MarketplaceChatBox
-                      annonceId={selected.id}
-                      annonceTitre={selected.title}
-                      interlocuteurNom={selected.seller}
-                      currentUserId={currentUserSub}
-                      placeholder={
-                        selected.raw.typeOffre === 'ECHANGE'
-                          ? 'Propose ton objet en échange et tes disponibilités...'
-                          : selected.raw.typeOffre === 'DON'
-                            ? 'Demande quand venir récupérer ce meuble...'
-                            : `Poser une question à ${selected.seller}...`
-                      }
-                      onMessageSent={loadRealData}
-                    />
-                  )}
-
-                  <div className="text-right">
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowOfferInDetail((v) => !v)}
-                      className="text-[11px] font-semibold text-clay-deep hover:underline"
+                      className={cn(
+                        selected.raw.typeOffre === 'VENTE'
+                          ? 'inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/15 bg-white px-4 py-2.5 text-[12.5px] font-semibold text-ink transition hover:border-ink/30'
+                          : 'btn-primary w-full',
+                        showOfferInDetail &&
+                          selected.raw.typeOffre === 'VENTE' &&
+                          'border-clay bg-clay-soft/50 text-clay-deep',
+                      )}
                     >
-                      {showOfferInDetail
-                        ? 'Masquer la demande formelle'
-                        : 'Ou envoyer une demande formelle (réservation / offre)'}
+                      <Send className="size-4" />
+                      Demander
                     </button>
                   </div>
 
                   {showOfferInDetail && (
                     <form onSubmit={handleSendDemande} className="space-y-2 rounded-2xl border border-ink/[0.08] bg-white p-3">
-                      {selected.offerType === 'VENTE' && (
+                      {selected.raw.typeOffre === 'VENTE' && (
                         <input
                           type="number"
                           min={0}
@@ -914,6 +891,37 @@ export function Marketplace() {
                         Envoyer la demande
                       </button>
                     </form>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowChatInDetail((v) => !v)}
+                    className={cn(
+                      'inline-flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition',
+                      showChatInDetail
+                        ? 'border-clay bg-clay-soft/40 text-clay-deep'
+                        : 'border-ink/15 bg-white text-ink hover:border-ink/30 hover:bg-cream/50',
+                    )}
+                  >
+                    <MessageCircle className="size-4" />
+                    Discuter les détails avec {selected.seller}
+                  </button>
+
+                  {showChatInDetail && (
+                    <MarketplaceChatBox
+                      annonceId={selected.id}
+                      annonceTitre={selected.title}
+                      interlocuteurNom={selected.seller}
+                      currentUserId={currentUserSub}
+                      placeholder={
+                        selected.raw.typeOffre === 'ECHANGE'
+                          ? 'Propose ton objet en échange et tes disponibilités...'
+                          : selected.raw.typeOffre === 'DON'
+                            ? 'Demande quand venir récupérer ce meuble...'
+                            : `Poser une question à ${selected.seller}...`
+                      }
+                      onMessageSent={loadRealData}
+                    />
                   )}
                 </div>
               ) : (

@@ -525,6 +525,18 @@ export function Marketplace() {
               ) : (
                 <MyListingsInline category="meubles" />
               )
+            ) : realMode && !isAuthenticated ? (
+              <EmptyState
+                icon={<LogIn className="size-6" />}
+                title="Connecte-toi pour consulter les meubles"
+                description="Tu pourras parcourir les annonces, proposer un échange ou publier tes propres meubles."
+                action={
+                  <Link to="/connexion?returnTo=/meubles" className="btn-primary btn-sm">
+                    <LogIn className="size-3.5" />
+                    Se connecter
+                  </Link>
+                }
+              />
             ) : loadingCatalog ? (
               <div className="flex items-center justify-center gap-2 rounded-[1.5rem] border border-ink/[0.06] bg-white py-20 text-[13px] text-ink-soft">
                 <Loader2 className="size-4 animate-spin" />

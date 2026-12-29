@@ -35,9 +35,11 @@ class TransportOrdersController {
 
     static final String STUDENT = "hasRole('USER') and !hasAnyRole('PROPRIETAIRE', 'TRANSPORTEUR', 'ADMIN')";
     private final TransportOrders orders;
+    private final TransportAccountNames accountNames;
 
-    TransportOrdersController(TransportOrders orders) {
+    TransportOrdersController(TransportOrders orders, TransportAccountNames accountNames) {
         this.orders = orders;
+        this.accountNames = accountNames;
     }
 
     @GetMapping("/demandes")
@@ -49,7 +51,7 @@ class TransportOrdersController {
     @PreAuthorize(STUDENT)
     @ResponseStatus(HttpStatus.CREATED)
     TransportOrders.Request request(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody RequestInput input) {
-        return orders.request(jwt.getSubject(), studentName(jwt), input);
+        return orders.request(jwt.getSubject(), accountNames.resolve(jwt, "Étudiant"), input);
     }
 
     @PutMapping("/demandes/{requestId}")
@@ -84,21 +86,16 @@ class TransportOrdersController {
     }
 
     @PostMapping("/reservations")
-    @PreAuthorize(STUDENT)
     @ResponseStatus(HttpStatus.CREATED)
     TransportOrders.Booking book(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody BookingInput input) {
-        return orders.book(jwt.getSubject(), studentName(jwt), input);
+        String customerName = input.offerId() == null ? accountNames.resolve(jwt, "Client") : null;
+        return orders.book(jwt.getSubject(), customerName, input);
     }
 
     @PatchMapping("/reservations/{id}/annulation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void cancelBooking(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         orders.cancelBooking(jwt.getSubject(), id);
-    }
-
-    static String studentName(Jwt jwt) {
-        String name = jwt.getClaimAsString("name");
-        return name == null || name.isBlank() || name.length() > 255 ? "Étudiant" : name.strip();
     }
 
     record RequestInput(@NotBlank @Size(max = 100) String fromCity,
@@ -108,7 +105,10 @@ class TransportOrdersController {
                         @NotBlank @Size(max = 400) String volumeDescription,
                         @DecimalMin("0") @Digits(integer = 9, fraction = 2) BigDecimal budget,
                         @Size(max = 1000) String notes,
-                        UUID transporterId, @PositiveOrZero Integer requestRevision) {}
+                        UUID transporterId, @PositiveOrZero Integer requestRevision,
+                        @Size(max = TransportMapsUrl.MAX_LENGTH) String googleMapsUrl,
+                        @Size(max = TransportMoveAttachments.MAX_PHOTOS)
+                        List<@NotBlank @Size(max = TransportMoveAttachments.MAX_PHOTO_LENGTH) String> furniturePhotos) {}
 
     record OfferInput(@NotNull @DecimalMin("0") @Digits(integer = 9, fraction = 2) BigDecimal price,
                       @Size(max = 1000) String notes, @PositiveOrZero Integer requestRevision) {}
@@ -117,5 +117,10 @@ class TransportOrdersController {
                         @Size(max = 100) String toCity, LocalDate date,
                         @JsonFormat(pattern = TransportSchedule.TIME_FORMAT, lenient = OptBoolean.FALSE) LocalTime time,
                         @Size(max = 400) String volumeDescription, @Size(max = 1000) String notes,
-                        UUID offerId) {}
+                        UUID offerId,
+                        @Size(max = TransportMapsUrl.MAX_LENGTH) String googleMapsUrl,
+                        @Size(max = TransportMoveAttachments.MAX_PHOTOS)
+                        List<@NotBlank @Size(max = TransportMoveAttachments.MAX_PHOTO_LENGTH) String> furniturePhotos,
+                        UUID checkoutId, TransportPayments.Method method,
+                        @DecimalMin("0") @Digits(integer = 10, fraction = 3) BigDecimal expectedAmount) {}
 }

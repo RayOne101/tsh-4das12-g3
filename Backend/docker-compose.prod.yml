@@ -28,3 +28,9 @@ services:
 
   transport:
     image: ghcr.io/rayone101/tsh-transport:${IMAGE_TAG:-latest}
+
+  communication:
+    image: ghcr.io/rayone101/tsh-communication:${IMAGE_TAG:-latest}
+
+  review:
+    image: ghcr.io/rayone101/tsh-review:${IMAGE_TAG:-latest}

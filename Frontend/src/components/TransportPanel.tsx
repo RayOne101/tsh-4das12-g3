@@ -11,20 +11,21 @@ interface TransportPanelProps {
   badge?: ReactNode
   headingRef?: Ref<HTMLHeadingElement>
   illustration?: boolean
+  compact?: boolean
   onClose?: () => void
   closeDisabled?: boolean
 }
 
 export function TransportPanel({
-  id, title, icon: Icon, children, description, badge, headingRef, illustration = false, onClose, closeDisabled,
+  id, title, icon: Icon, children, description, badge, headingRef, illustration = false, compact = false, onClose, closeDisabled,
 }: TransportPanelProps) {
   const titleId = `${id}-title`
 
   return (
     <section id={id} aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[1.4rem] border border-ink/8 bg-white shadow-soft">
-      <header className="relative isolate flex min-h-18 shrink-0 items-center gap-3 overflow-hidden bg-cream/55 px-4 py-3 sm:min-h-20 sm:gap-4 sm:px-6 [@media(max-height:560px)]:min-h-0 [@media(max-height:560px)]:py-2">
+      <header className={cn('relative isolate flex shrink-0 items-center gap-3 overflow-hidden bg-cream/55 px-4 sm:gap-4 sm:px-6 [@media(max-height:560px)]:min-h-0 [@media(max-height:560px)]:py-2', compact ? 'min-h-14 py-2' : 'min-h-18 py-3 sm:min-h-20')}>
         {Icon && (
-          <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#ffb667] to-[#d36c25] text-white sm:size-12 [@media(max-height:500px)]:size-8">
+          <div className={cn('grid shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#ffb667] to-[#d36c25] text-white [@media(max-height:500px)]:size-8', compact ? 'size-9' : 'size-11 sm:size-12')}>
             <Icon className="size-6 [@media(max-height:500px)]:size-5" aria-hidden="true" />
           </div>
         )}
@@ -64,14 +65,15 @@ export function TransportPanel({
   )
 }
 
-export function TransportPanelBody({ label, children, bodyRef, id }: {
+export function TransportPanelBody({ label, children, bodyRef, id, compact = false }: {
   label: string
   children: ReactNode
   bodyRef?: Ref<HTMLDivElement>
   id?: string
+  compact?: boolean
 }) {
   return (
-    <div id={id} ref={bodyRef} role="region" aria-label={label} tabIndex={0} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 focus-visible:-outline-offset-2 sm:px-6">
+    <div id={id} ref={bodyRef} role="region" aria-label={label} tabIndex={0} className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:-outline-offset-2 sm:px-5', compact ? 'space-y-2.5 p-3' : 'space-y-4 p-4 sm:px-6')}>
       {children}
     </div>
   )

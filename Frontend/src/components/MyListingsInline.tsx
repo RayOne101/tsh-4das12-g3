@@ -142,14 +142,13 @@ export function MyListingsInline({ category }: { category: InlineCategory }) {
             {items.length}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => toast('Formulaire de dépôt d\'annonce', 'info')}
+        <Link
+          to="/app/annonces/nouvelle"
           className="inline-flex items-center gap-1.5 rounded-xl bg-clay px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-clay-deep"
         >
           <Plus className="size-3.5" />
           Nouvelle annonce
-        </button>
+        </Link>
       </div>
 
       {/* Items */}
@@ -158,14 +157,13 @@ export function MyListingsInline({ category }: { category: InlineCategory }) {
           <Package className="size-8 text-ink-soft/40" />
           <p className="text-[13px] font-semibold text-ink">Aucune annonce dans cette catégorie</p>
           <p className="text-[11.5px] text-ink-soft">Dépose ta première annonce en quelques secondes.</p>
-          <button
-            type="button"
-            onClick={() => toast('Formulaire de dépôt d\'annonce', 'info')}
+          <Link
+            to="/app/annonces/nouvelle"
             className="btn-ink btn-sm mt-1"
           >
             <Plus className="size-3.5" />
             Déposer
-          </button>
+          </Link>
         </div>
       ) : (
         <div className="divide-y divide-ink/[0.05]">

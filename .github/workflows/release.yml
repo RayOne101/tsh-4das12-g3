@@ -38,6 +38,10 @@ jobs:
             service_dir: microservices/Marketplace
           - name: transport
             service_dir: microservices/Transport
+          - name: review
+            service_dir: microservices/Review
+          - name: communication
+            service_dir: microservices/Communication
 
     steps:
       - uses: actions/checkout@v4
@@ -136,4 +140,6 @@ jobs:
             - `ghcr.io/rayone101/tsh-housing:${{ github.ref_name }}`
             - `ghcr.io/rayone101/tsh-contract:${{ github.ref_name }}`
             - `ghcr.io/rayone101/tsh-marketplace:${{ github.ref_name }}`
+            - `ghcr.io/rayone101/tsh-communication:${{ github.ref_name }}`
+            - `ghcr.io/rayone101/tsh-review:${{ github.ref_name }}`
             - `ghcr.io/rayone101/tsh-frontend:${{ github.ref_name }}`

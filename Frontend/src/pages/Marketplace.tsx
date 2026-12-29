@@ -107,7 +107,7 @@ export function Marketplace() {
   const currentUserSub = userId ?? session?.subject ?? null
 
   const loadRealData = useCallback(async () => {
-    if (!realMode || !isAuthenticated || !currentUserSub) {
+    if (!realMode || !isAuthenticated) {
       setRealAnnonces([])
       setMyAnnonces([])
       setDemandesRecues([])
@@ -147,7 +147,7 @@ export function Marketplace() {
       setLoadingCatalog(false)
       setLoadingMine(false)
     }
-  }, [realMode, isAuthenticated, currentUserSub, toast])
+  }, [realMode, isAuthenticated, toast])
 
   useEffect(() => {
     loadRealData()

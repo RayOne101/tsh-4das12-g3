@@ -227,7 +227,12 @@ export function HousingSearch() {
           <h1 className="display text-[clamp(2.2rem,4.6vw,3.8rem)]">
             Trouve ta prochaine <span className="font-serif italic text-clay-deep">adresse.</span>
           </h1>
-          {!USE_MOCKS && <AnnoncesBail title="Annonces publiées · Location et bail" hideWhenEmpty />}
+          {!USE_MOCKS && isAuthenticated && (
+            <div className="mt-6">
+              <h2 className="mb-3 text-lg font-semibold">Annonces publiées · Location et bail</h2>
+              <AnnoncesBail />
+            </div>
+          )}
         </div>
       </section>
 

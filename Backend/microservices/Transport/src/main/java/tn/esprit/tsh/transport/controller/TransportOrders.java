@@ -1,6 +1,8 @@
 package tn.esprit.tsh.transport.controller;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.sql.Types;
 import java.time.LocalDate;
@@ -8,18 +10,21 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import tn.esprit.tsh.transport.event.TransportEventOutbox;
+import tn.esprit.tsh.transport.event.TransportEventOutbox.EventType;
 
 @Service
 class TransportOrders {
 
     static final String REQUEST_VISIBLE_TO_TRANSPORTER = """
-            ((own_profile.active AND r.status = 'OPEN' AND r.trip_date >= CURRENT_DATE
+            ((own_profile.active AND r.status = 'OPEN' AND r.trip_date >= :today
               AND (r.transporter_id IS NULL OR r.transporter_id = own_profile.id))
              OR r.transporter_id = own_profile.id
              OR EXISTS (SELECT 1 FROM transport_offers o
@@ -29,7 +34,11 @@ class TransportOrders {
     private static final String REQUESTS = """
             SELECT r.id, r.student_name, r.transporter_id, p.name AS transporter_name,
                    r.from_city, r.to_city, r.trip_date AS date, r.trip_time AS "time", r.volume_description, r.budget,
-                   r.notes, r.status, r.revision, r.created_at, r.student_subject = :subject AS own
+                   r.notes, r.status, r.revision, r.created_at, r.student_subject = :subject AS own,
+                   CASE WHEN r.student_subject = :subject OR p.owner_subject = :subject THEN r.google_maps_url END
+                       AS google_maps_url,
+                   CASE WHEN r.student_subject = :subject OR p.owner_subject = :subject THEN r.furniture_photos_data
+                        ELSE '' END AS furniture_photos_data
             FROM transport_requests r LEFT JOIN transporter_profiles p ON p.id = r.transporter_id
             """;
     private static final String OFFERS = """
@@ -41,18 +50,24 @@ class TransportOrders {
     private static final String BOOKINGS = """
             SELECT b.id, b.student_name, b.transporter_id, p.name AS transporter_name, b.offer_id,
                    b.from_city, b.to_city, b.trip_date AS date, b.trip_time AS "time", b.volume_description, b.notes,
-                   b.status, b.created_at, b.student_subject = :subject AS own
+                   b.status, b.created_at, b.student_subject = :subject AS own, b.google_maps_url, b.furniture_photos_data,
+                   b.payment_method, b.payment_status, b.amount
             FROM transport_bookings b JOIN transporter_profiles p ON p.id = b.transporter_id
             """;
 
     private final JdbcClient jdbc;
     private final TransporterProfiles profiles;
     private final TransportSchedule schedule;
+    private final TransportNotifications notifications;
+    private final TransportEventOutbox events;
 
-    TransportOrders(JdbcClient jdbc, TransporterProfiles profiles, TransportSchedule schedule) {
+    TransportOrders(JdbcClient jdbc, TransporterProfiles profiles, TransportSchedule schedule,
+                    TransportNotifications notifications, TransportEventOutbox events) {
         this.jdbc = jdbc;
         this.profiles = profiles;
         this.schedule = schedule;
+        this.notifications = notifications;
+        this.events = events;
     }
 
     List<Request> requests(String subject) {
@@ -64,7 +79,7 @@ class TransportOrders {
                 )
                 ORDER BY r.created_at DESC, r.id
                 """)
-                .param("subject", subject)
+                .param("subject", subject).param("today", TransportSchedule.today())
                 .query(Request.class).list();
     }
 
@@ -72,6 +87,10 @@ class TransportOrders {
     Request request(String subject, String name, TransportOrdersController.RequestInput input) {
         requireStudentWithoutProfile(subject);
         requireFutureDate(input.date());
+        String fromCity = requireMoveText(input.fromCity());
+        String toCity = requireMoveText(input.toCity());
+        String volume = requireMoveText(input.volumeDescription());
+        var attachments = TransportMoveAttachments.from(input.googleMapsUrl(), input.furniturePhotos());
         if (input.time() != null) {
             checkRequestSlot(input.transporterId(), input.date(), input.time());
         } else if (input.transporterId() != null) {
@@ -80,16 +99,20 @@ class TransportOrders {
         UUID id = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO transport_requests (id, student_subject, student_name, transporter_id,
-                    from_city, to_city, trip_date, trip_time, volume_description, budget, notes)
-                VALUES (:id, :subject, :name, :transporter, :fromCity, :toCity, :date, :time, :volume, :budget, :notes)
+                    from_city, to_city, trip_date, trip_time, volume_description, budget, notes,
+                    google_maps_url, furniture_photos_data)
+                VALUES (:id, :subject, :name, :transporter, :fromCity, :toCity, :date, :time, :volume, :budget,
+                    :notes, :googleMapsUrl, :furniturePhotosData)
                 """)
                 .param("id", id).param("subject", subject).param("name", name)
                 .param("transporter", input.transporterId())
-                .param("fromCity", input.fromCity().strip()).param("toCity", input.toCity().strip())
+                .param("fromCity", fromCity).param("toCity", toCity)
                 .param("date", input.date()).param("time", input.time(), Types.TIME)
-                .param("volume", input.volumeDescription().strip())
-                .param("budget", input.budget()).param("notes", normalizeNotes(input.notes()))
+                .param("volume", volume)
+                .param("budget", input.budget()).param("notes", normalizeText(input.notes()))
+                .param("googleMapsUrl", attachments.googleMapsUrl()).param("furniturePhotosData", attachments.furniturePhotosData())
                 .update();
+        events.record(EventType.TRANSPORT_REQUEST_CREATED, id, null, null, input.transporterId());
         return findRequest(id, subject);
     }
 
@@ -101,34 +124,39 @@ class TransportOrders {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cette demande est introuvable.");
         }
         requireOpen(request);
+        requireNoCheckout(requestId);
         requireRevision(request, input.requestRevision());
         requireFutureDate(input.date());
+
+        String fromCity = requireMoveText(input.fromCity());
+        String toCity = requireMoveText(input.toCity());
+        String volume = requireMoveText(input.volumeDescription());
+        String notes = normalizeText(input.notes());
+        var attachments = request.attachments().withChanges(input.googleMapsUrl(), input.furniturePhotos());
+        if (fromCity.equals(request.fromCity()) && toCity.equals(request.toCity()) && input.date().equals(request.date())
+                && Objects.equals(input.time(), request.time())
+                && volume.equals(request.volumeDescription()) && sameAmount(input.budget(), request.budget())
+                && Objects.equals(notes, request.notes()) && attachments.equals(request.attachments())) {
+            return findRequest(requestId, subject);
+        }
         if (input.time() != null) {
             checkRequestSlot(request.transporterId(), input.date(), input.time());
         }
 
-        String fromCity = input.fromCity().strip();
-        String toCity = input.toCity().strip();
-        String volume = input.volumeDescription().strip();
-        String notes = normalizeNotes(input.notes());
-        if (fromCity.equals(request.fromCity()) && toCity.equals(request.toCity()) && input.date().equals(request.date())
-                && Objects.equals(input.time(), request.time())
-                && volume.equals(request.volumeDescription()) && sameAmount(input.budget(), request.budget())
-                && Objects.equals(notes, request.notes())) {
-            return findRequest(requestId, subject);
-        }
-
         jdbc.sql("""
                 UPDATE transport_requests SET from_city = :fromCity, to_city = :toCity, trip_date = :date, trip_time = :time,
-                    volume_description = :volume, budget = :budget, notes = :notes, revision = revision + 1
+                    volume_description = :volume, budget = :budget, notes = :notes, revision = revision + 1,
+                    google_maps_url = :googleMapsUrl, furniture_photos_data = :furniturePhotosData
                 WHERE id = :id
                 """)
                 .param("id", requestId).param("fromCity", fromCity).param("toCity", toCity)
                 .param("date", input.date()).param("time", input.time(), Types.TIME)
                 .param("volume", volume).param("budget", input.budget()).param("notes", notes)
+                .param("googleMapsUrl", attachments.googleMapsUrl()).param("furniturePhotosData", attachments.furniturePhotosData())
                 .update();
         jdbc.sql("UPDATE transport_offers SET status = 'CLOSED' WHERE request_id = :id AND status = 'PENDING'")
                 .param("id", requestId).update();
+        events.record(EventType.TRANSPORT_REQUEST_UPDATED, requestId, null, null, request.transporterId());
         return findRequest(requestId, subject);
     }
 
@@ -142,8 +170,10 @@ class TransportOrders {
         if (!"OPEN".equals(request.status())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cette demande ne peut plus être supprimée.");
         }
+        requireNoCheckout(requestId);
         jdbc.sql("DELETE FROM transport_offers WHERE request_id = :id").param("id", requestId).update();
         jdbc.sql("DELETE FROM transport_requests WHERE id = :id").param("id", requestId).update();
+        events.record(EventType.TRANSPORT_REQUEST_DELETED, requestId, null, null, request.transporterId());
     }
 
     List<Offer> offers(String subject) {
@@ -185,7 +215,9 @@ class TransportOrders {
                 VALUES (:id, :request, :transporter, :price, :notes)
                 """)
                 .param("id", id).param("request", requestId).param("transporter", transporterId)
-                .param("price", input.price()).param("notes", normalizeNotes(input.notes())).update();
+                .param("price", input.price()).param("notes", normalizeText(input.notes())).update();
+        notifications.recordQuote(id);
+        events.record(EventType.TRANSPORT_OFFER_CREATED, requestId, id, null, transporterId);
         return findOffer(id);
     }
 
@@ -206,95 +238,177 @@ class TransportOrders {
                 .query(Booking.class).list();
     }
 
+    @Transactional
     void cancelBooking(String subject, UUID bookingId) {
         int updated = jdbc.sql("""
                 UPDATE transport_bookings
                 SET status = 'CANCELLED'
-                WHERE id = :booking AND (student_subject = :subject OR transporter_id IN (
+                WHERE id = :booking AND (payment_method IS NULL OR payment_method <> 'STRIPE')
+                  AND status <> 'CANCELLED'
+                  AND (student_subject = :subject OR transporter_id IN (
                     SELECT id FROM transporter_profiles WHERE owner_subject = :subject
                 ))
                 """)
                 .param("booking", bookingId).param("subject", subject).update();
-        if (updated == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cette réservation est introuvable.");
+        var booking = jdbc.sql("""
+                SELECT b.payment_method, b.transporter_id, b.offer_id, o.request_id
+                FROM transport_bookings b JOIN transporter_profiles p ON p.id = b.transporter_id
+                LEFT JOIN transport_offers o ON o.id = b.offer_id
+                WHERE b.id = :booking AND (b.student_subject = :subject OR p.owner_subject = :subject)
+                """).param("booking", bookingId).param("subject", subject).query(CancelledBooking.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cette réservation est introuvable."));
+        if ("STRIPE".equals(booking.paymentMethod())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cette réservation a été payée en ligne. Contacte l’assistance pour demander son annulation.");
+        }
+        if (updated != 0) {
+            events.record(EventType.TRANSPORT_BOOKING_CANCELLED, booking.requestId(), booking.offerId(),
+                    bookingId, booking.transporterId());
         }
     }
 
     @Transactional
     Booking book(String subject, String name, TransportOrdersController.BookingInput input) {
-        requireStudentWithoutProfile(subject);
+        if (input.checkoutId() != null || input.method() == TransportPayments.Method.STRIPE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Utilise le paiement transport pour cette réservation.");
+        }
         if (input.offerId() != null) {
-            return acceptOffer(subject, input.offerId(), input.time());
+            UUID requestId = requireOfferOwner(subject, input.offerId());
+            var request = lockRequest(requestId);
+            var existing = existingOfferBooking(subject, input);
+            if (existing.isPresent()) return existing.get();
+            return completeBooking(subject, prepareOffer(subject, input, requestId, request), TransportPayments.Method.CASH);
         }
-        if (input.transporterId() == null || blank(input.fromCity()) || blank(input.toCity())
-                || input.date() == null || blank(input.volumeDescription())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Renseigne le transporteur, le trajet, la date et le volume.");
-        }
-        lockTransporter(input.transporterId());
-        schedule.requireAvailable(input.transporterId(), input.date(), input.time());
-        return insertBooking(subject, name, input.transporterId(), null, input.fromCity().strip(), input.toCity().strip(),
-                input.date(), input.time(), input.volumeDescription().strip(), normalizeNotes(input.notes()));
+        return completeBooking(subject, prepareBooking(subject, name, input), TransportPayments.Method.CASH);
     }
 
-    private Booking acceptOffer(String subject, UUID offerId, LocalTime time) {
-        UUID requestId = jdbc.sql("""
+    PreparedBooking prepareBooking(String subject, String name, TransportOrdersController.BookingInput input) {
+        if (input.offerId() != null) {
+            UUID requestId = requireOfferOwner(subject, input.offerId());
+            return prepareOffer(subject, input, requestId, lockRequest(requestId));
+        }
+        if (input.transporterId() == null || input.date() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Renseigne le transporteur, le trajet, la date et le volume.");
+        }
+        String fromCity = requireMoveText(input.fromCity());
+        String toCity = requireMoveText(input.toCity());
+        String volume = requireMoveText(input.volumeDescription());
+        var attachments = TransportMoveAttachments.from(input.googleMapsUrl(), input.furniturePhotos());
+        var profile = lockBookableTransporter(input.transporterId(), subject);
+        schedule.requireAvailable(input.transporterId(), input.date(), input.time());
+        return new PreparedBooking(name, input.transporterId(), null, null, fromCity, toCity,
+                input.date(), input.time(), volume, normalizeText(input.notes()), attachments, profile.baseRate());
+    }
+
+    private UUID requireOfferOwner(String subject, UUID offerId) {
+        return jdbc.sql("""
                 SELECT r.id FROM transport_offers o JOIN transport_requests r ON r.id = o.request_id
                 WHERE o.id = :offer AND r.student_subject = :subject
                 """)
                 .param("offer", offerId).param("subject", subject).query(UUID.class).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cette offre est introuvable."));
-        var request = lockRequest(requestId);
+    }
+
+    private Optional<Booking> existingOfferBooking(String subject, TransportOrdersController.BookingInput input) {
         var existing = jdbc.sql(BOOKINGS + "WHERE b.offer_id = :offer AND b.student_subject = :subject")
-                .param("offer", offerId).param("subject", subject).query(Booking.class).optional();
+                .param("offer", input.offerId()).param("subject", subject).query(Booking.class).optional();
         if (existing.isPresent()) {
             var booking = existing.get();
             if ("CANCELLED".equals(booking.status())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Cette réservation a été annulée.");
             }
-            if (!Objects.equals(booking.time(), time)) {
+            if (!Objects.equals(booking.time(), input.time())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "La réservation existe déjà à une autre heure.");
             }
-            return booking;
+            var storedAttachments = new TransportMoveAttachments(booking.googleMapsUrl(), booking.furniturePhotosData());
+            if (!storedAttachments.equals(storedAttachments.withChanges(input.googleMapsUrl(), input.furniturePhotos()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La réservation existe déjà avec d’autres informations.");
+            }
         }
+        return existing;
+    }
 
+    private PreparedBooking prepareOffer(String subject, TransportOrdersController.BookingInput input, UUID requestId,
+                                         LockedRequest request) {
         requireOpen(request);
-        var offer = findOffer(offerId);
+        requireNoCheckout(requestId);
+        var offer = findOffer(input.offerId());
         if (!"PENDING".equals(offer.status())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ce devis ne peut plus être accepté.");
         }
-        lockTransporter(offer.transporterId());
-        schedule.requireAvailable(offer.transporterId(), request.date(), time);
-        jdbc.sql("UPDATE transport_requests SET status = 'BOOKED' WHERE id = :request")
-                .param("request", requestId).update();
-        jdbc.sql("""
-                UPDATE transport_offers SET status = CASE WHEN id = :offer THEN 'ACCEPTED' ELSE 'CLOSED' END
-                WHERE request_id = :request
-                """)
-                .param("offer", offerId).param("request", requestId).update();
-        return insertBooking(subject, request.studentName(), offer.transporterId(), offerId,
-                request.fromCity(), request.toCity(), request.date(), time, request.volumeDescription(), request.notes());
+        lockBookableTransporter(offer.transporterId(), subject);
+        schedule.requireAvailable(offer.transporterId(), request.date(), input.time());
+        var attachments = request.attachments().withChanges(input.googleMapsUrl(), input.furniturePhotos());
+        return new PreparedBooking(request.studentName(), offer.transporterId(), requestId, offer.id(),
+                request.fromCity(), request.toCity(), request.date(), input.time(), request.volumeDescription(),
+                request.notes(), attachments, offer.price());
     }
 
-    private Booking insertBooking(String subject, String name, UUID transporterId, UUID offerId,
-                                  String fromCity, String toCity, LocalDate date, LocalTime time, String volume, String notes) {
+    private TransporterProfiles.Profile lockBookableTransporter(UUID transporterId, String subject) {
+        lockTransporter(transporterId);
+        if (profiles.findByOwner(subject).filter(profile -> transporterId.equals(profile.id())).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tu ne peux pas réserver ton propre transport.");
+        }
+        return profiles.findActive(transporterId).orElseThrow();
+    }
+
+    Booking completeHeldBooking(String subject, PreparedBooking booking) {
+        if (booking.requestId() != null) {
+            lockRequest(booking.requestId());
+        }
+        jdbc.sql("SELECT id FROM transporter_profiles WHERE id = :id FOR UPDATE")
+                .param("id", booking.transporterId()).query(UUID.class).single();
+        return completeBooking(subject, booking, TransportPayments.Method.STRIPE);
+    }
+
+    Booking completeBooking(String subject, PreparedBooking booking, TransportPayments.Method method) {
+        if (booking.requestId() != null) {
+            jdbc.sql("UPDATE transport_requests SET status = 'BOOKED' WHERE id = :request")
+                    .param("request", booking.requestId()).update();
+            jdbc.sql("""
+                    UPDATE transport_offers SET status = CASE WHEN id = :offer THEN 'ACCEPTED' ELSE 'CLOSED' END
+                    WHERE request_id = :request
+                    """).param("offer", booking.offerId()).param("request", booking.requestId()).update();
+        }
         UUID id = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO transport_bookings (id, student_subject, student_name, transporter_id, offer_id,
-                    from_city, to_city, trip_date, trip_time, volume_description, notes)
-                VALUES (:id, :subject, :name, :transporter, :offer, :fromCity, :toCity, :date, :time, :volume, :notes)
+                    from_city, to_city, trip_date, trip_time, volume_description, notes, google_maps_url, furniture_photos_data,
+                    payment_method, payment_status, amount)
+                VALUES (:id, :subject, :name, :transporter, :offer, :fromCity, :toCity, :date, :time, :volume, :notes,
+                    :googleMapsUrl, :furniturePhotosData, :paymentMethod, :paymentStatus, :amount)
                 """)
-                .param("id", id).param("subject", subject).param("name", name)
-                .param("transporter", transporterId).param("offer", offerId)
-                .param("fromCity", fromCity).param("toCity", toCity)
-                .param("date", date).param("time", time).param("volume", volume).param("notes", notes).update();
+                .param("id", id).param("subject", subject).param("name", booking.customerName())
+                .param("transporter", booking.transporterId()).param("offer", booking.offerId())
+                .param("fromCity", booking.fromCity()).param("toCity", booking.toCity())
+                .param("date", booking.date()).param("time", booking.time(), Types.TIME)
+                .param("volume", booking.volume()).param("notes", booking.notes())
+                .param("googleMapsUrl", booking.attachments().googleMapsUrl())
+                .param("furniturePhotosData", booking.attachments().furniturePhotosData())
+                .param("amount", booking.amount()).param("paymentMethod", method.name())
+                .param("paymentStatus", method == TransportPayments.Method.CASH ? "CASH_DUE" : "PAID")
+                .update();
+        notifications.recordBooking(id);
+        events.record(EventType.TRANSPORT_BOOKING_CREATED, booking.requestId(), booking.offerId(),
+                id, booking.transporterId());
         return jdbc.sql(BOOKINGS + "WHERE b.id = :id")
                 .param("id", id).param("subject", subject).query(Booking.class).single();
+    }
+
+    private void requireNoCheckout(UUID requestId) {
+        boolean pending = jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM transport_checkouts WHERE request_id = :request AND status = 'PENDING')
+                """).param("request", requestId).query(Boolean.class).single();
+        if (pending) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cette demande a déjà un paiement en cours.");
+        }
     }
 
     private LockedRequest lockRequest(UUID id) {
         return jdbc.sql("""
                 SELECT student_subject, student_name, transporter_id, status, from_city, to_city,
-                       trip_date AS date, trip_time AS "time", volume_description, budget, notes, revision
+                       trip_date AS date, trip_time AS "time", volume_description, budget, notes, revision,
+                       google_maps_url, furniture_photos_data
                 FROM transport_requests WHERE id = :id FOR UPDATE
                 """)
                 .param("id", id).query(LockedRequest.class).optional()
@@ -356,18 +470,28 @@ class TransportOrders {
         return first == null || second == null ? first == second : first.compareTo(second) == 0;
     }
 
-    private static boolean blank(String value) {
-        return value == null || value.isBlank();
+    private static String requireMoveText(String value) {
+        String text = normalizeText(value);
+        if (text == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Renseigne les villes et le volume du déménagement.");
+        }
+        return text;
     }
 
-    private static String normalizeNotes(String notes) {
-        return blank(notes) ? null : notes.strip();
+    private static String normalizeText(String value) {
+        String text = value == null ? "" : TransportText.stripWhitespace(value);
+        return text.isEmpty() ? null : text;
     }
 
     record Request(UUID id, String studentName, UUID transporterId, String transporterName, String fromCity,
                    String toCity, LocalDate date, @JsonFormat(pattern = TransportSchedule.TIME_FORMAT) LocalTime time,
-                   String volumeDescription, BigDecimal budget, String notes,
-                   String status, int revision, OffsetDateTime createdAt, boolean own) {}
+                   String volumeDescription, BigDecimal budget, String notes, String googleMapsUrl,
+                   @JsonIgnore String furniturePhotosData, String status, int revision, OffsetDateTime createdAt, boolean own) {
+        @JsonProperty("furniturePhotos")
+        List<String> furniturePhotos() {
+            return TransportMoveAttachments.decodePhotos(furniturePhotosData);
+        }
+    }
 
     record Offer(UUID id, UUID requestId, UUID transporterId, String transporterName, BigDecimal price,
                  String notes, String status, OffsetDateTime createdAt) {}
@@ -375,9 +499,25 @@ class TransportOrders {
     record Booking(UUID id, String studentName, UUID transporterId, String transporterName, UUID offerId,
                    String fromCity, String toCity, LocalDate date,
                    @JsonFormat(pattern = TransportSchedule.TIME_FORMAT) LocalTime time, String volumeDescription, String notes,
-                   String status, OffsetDateTime createdAt, boolean own) {}
+                   String googleMapsUrl, @JsonIgnore String furniturePhotosData, String status, OffsetDateTime createdAt,
+                   boolean own, String paymentMethod, String paymentStatus, BigDecimal amount) {
+        @JsonProperty("furniturePhotos")
+        List<String> furniturePhotos() {
+            return TransportMoveAttachments.decodePhotos(furniturePhotosData);
+        }
+    }
+
+    record PreparedBooking(String customerName, UUID transporterId, UUID requestId, UUID offerId,
+                           String fromCity, String toCity, LocalDate date, LocalTime time, String volume, String notes,
+                           TransportMoveAttachments attachments, BigDecimal amount) {}
+
+    private record CancelledBooking(String paymentMethod, UUID transporterId, UUID offerId, UUID requestId) {}
 
     private record LockedRequest(String studentSubject, String studentName, UUID transporterId, String status,
                                  String fromCity, String toCity, LocalDate date, LocalTime time, String volumeDescription,
-                                  BigDecimal budget, String notes, int revision) {}
+                                 BigDecimal budget, String notes, int revision, String googleMapsUrl, String furniturePhotosData) {
+        TransportMoveAttachments attachments() {
+            return new TransportMoveAttachments(googleMapsUrl, furniturePhotosData);
+        }
+    }
 }

@@ -2,6 +2,7 @@ package tn.esprit.tsh.transport.controller;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.OptBoolean;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
@@ -48,6 +49,7 @@ class TransportScheduleController {
     }
 
     @GetMapping("/profils/{id}/creneaux")
+    @SecurityRequirements
     List<TransportSchedule.Slot> available(@PathVariable UUID id,
                                           @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                           @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {

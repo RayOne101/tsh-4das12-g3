@@ -66,3 +66,19 @@ scrape_configs:
         labels:
           service: 'transport'
           environment: 'dev'
+
+  - job_name: 'communication-service'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets: ['communication:8766']
+        labels:
+          service: 'communication'
+          environment: 'dev'
+
+  - job_name: 'review-service'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets: ['review:8767']
+        labels:
+          service: 'review'
+          environment: 'dev'

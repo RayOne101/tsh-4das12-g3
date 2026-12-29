@@ -472,7 +472,7 @@ export type MethodePaiement =
   | 'FLOUCI'
   | 'PAIEMENT_A_LA_LIVRAISON'
 
-export type StatutPaiement = 'PAYE' | 'EN_ATTENTE_LIVRAISON' | 'ANNULE'
+export type StatutPaiement = 'PAYE' | 'EN_ATTENTE_LIVRAISON' | 'ECHOU' | 'ANNULE'
 
 export interface PaiementRequest {
   methode: MethodePaiement

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { Modal } from '@/components/Modal'
 import {
+  ApiError,
   payerAnnonceMeuble,
   type AnnonceMeuble,
   type MethodePaiement,
@@ -110,10 +111,18 @@ export function MarketplaceCheckoutModal({
       toast('Paiement confirmé !', 'success')
       onPaid(res)
     } catch (err) {
-      toast(
-        err instanceof Error ? err.message : 'Erreur lors du paiement',
-        'error',
-      )
+      if (err instanceof ApiError && err.status === 402) {
+        toast(
+          'Paiement refusé : carte expirée ou numéro invalide (vérification Luhn).',
+          'error',
+        )
+        onPaid({} as PaiementResponse)
+      } else {
+        toast(
+          err instanceof Error ? err.message : 'Erreur lors du paiement',
+          'error',
+        )
+      }
     } finally {
       setPaying(false)
     }

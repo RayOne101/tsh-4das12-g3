@@ -15,6 +15,7 @@ import tn.esprit.tsh.marketplace.dto.UserProfileDto;
 import tn.esprit.tsh.marketplace.entity.AnnonceMeuble;
 import tn.esprit.tsh.marketplace.entity.MessageMeuble;
 import tn.esprit.tsh.marketplace.entity.StatutMeuble;
+import tn.esprit.tsh.marketplace.entity.TypeNotificationMeuble;
 import tn.esprit.tsh.marketplace.exception.ResourceNotFoundException;
 import tn.esprit.tsh.marketplace.mapper.MessageMapper;
 import tn.esprit.tsh.marketplace.repository.AnnonceMeubleRepository;
@@ -37,16 +38,19 @@ public class DiscussionMeubleServiceImpl implements IDiscussionMeubleService {
     private final AnnonceMeubleRepository annonceRepository;
     private final UserClient userClient;
     private final MarketplaceEventProducer eventProducer;
+    private final INotificationMeubleService notificationService;
 
     @Autowired
     public DiscussionMeubleServiceImpl(MessageMeubleRepository messageRepository,
                                        AnnonceMeubleRepository annonceRepository,
                                        @Autowired(required = false) UserClient userClient,
-                                       @Autowired(required = false) MarketplaceEventProducer eventProducer) {
+                                       @Autowired(required = false) MarketplaceEventProducer eventProducer,
+                                       @Autowired(required = false) INotificationMeubleService notificationService) {
         this.messageRepository = messageRepository;
         this.annonceRepository = annonceRepository;
         this.userClient = userClient;
         this.eventProducer = eventProducer;
+        this.notificationService = notificationService;
     }
 
     @Override
@@ -71,7 +75,7 @@ public class DiscussionMeubleServiceImpl implements IDiscussionMeubleService {
             if (!messageRepository.existsByAnnonceIdAndExpediteurIdAndDestinataireId(
                     annonceId, destinataireId, annonce.getVendeurId())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "Seuls l'acheteur peuvent demarrer une discussion sur cette annonce");
+                        "Seul l'acheteur peut demarrer une discussion sur cette annonce");
             }
             destinataireNom = resoudreNomDestinataire(annonceId, expediteurId, destinataireId, dto.destinataireNom());
         } else {
@@ -91,6 +95,28 @@ public class DiscussionMeubleServiceImpl implements IDiscussionMeubleService {
                 .build();
 
         MessageMeuble saved = messageRepository.save(message);
+        if (notificationService != null) {
+            notificationService.notifier(
+                    destinataireId,
+                    expediteurId,
+                    nomOfficiel,
+                    annonceId,
+                    annonce.getTitre(),
+                    TypeNotificationMeuble.MESSAGE_RECU,
+                    "Nouveau message reçu",
+                    nomOfficiel + " : " + saved.getContenu(),
+                    false);
+            notificationService.notifier(
+                    expediteurId,
+                    expediteurId,
+                    destinataireNom,
+                    annonceId,
+                    annonce.getTitre(),
+                    TypeNotificationMeuble.MESSAGE_ENVOYE,
+                    "Message envoyé",
+                    "Message envoyé à " + destinataireNom + " pour « " + annonce.getTitre() + " »",
+                    true);
+        }
         if (eventProducer != null) {
             eventProducer.publierEvenement(
                     "MESSAGE_ENVOYE",

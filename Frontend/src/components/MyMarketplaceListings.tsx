@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { MarketplaceChatBox } from '@/components/MarketplaceChatBox'
+import { Photo } from '@/components/Photo'
 import {
   accepterDemandeMeuble,
   annulerDemandeMeuble,
@@ -27,6 +28,7 @@ import {
   type PaiementResponse,
   type StatutDemande,
   type StatutMeuble,
+  type StatutPaiement,
 } from '@/lib/api'
 import { TND } from '@/lib/data'
 import {
@@ -39,7 +41,11 @@ import {
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
+export type MarketplaceSpaceTab = 'annonces' | 'discussions' | 'demandes' | 'paiements'
+
 interface MyMarketplaceListingsProps {
+  activeTab: MarketplaceSpaceTab
+  cols?: 2 | 3 | 4
   items: AnnonceMeuble[]
   demandesRecues: DemandeMeuble[]
   demandesEnvoyees: DemandeMeuble[]
@@ -61,9 +67,23 @@ const DEMANDE_META: Record<StatutDemande, { label: string; className: string }> 
   ANNULEE: { label: 'Annulée', className: 'bg-ink/10 text-ink-soft' },
 }
 
-type PanelTab = 'annonces' | 'discussions' | 'demandes' | 'paiements'
+const PAIEMENT_META: Record<StatutPaiement, { label: string; className: string }> = {
+  PAYE: { label: 'Payé', className: 'bg-sage-soft text-sage' },
+  EN_ATTENTE_LIVRAISON: { label: 'À la livraison', className: 'bg-clay-soft text-clay-deep' },
+  ECHOU: { label: 'Échoué', className: 'bg-rust-soft text-rust' },
+  ANNULE: { label: 'Annulé', className: 'bg-ink/10 text-ink-soft' },
+}
+
+const TAB_HEADER: Record<MarketplaceSpaceTab, { title: string; icon: React.ElementType }> = {
+  annonces: { title: 'Mes annonces meubles', icon: Sofa },
+  discussions: { title: 'Mes discussions', icon: MessageCircle },
+  demandes: { title: 'Demandes & offres', icon: Inbox },
+  paiements: { title: 'Historique des paiements', icon: CreditCard },
+}
 
 export function MyMarketplaceListings({
+  activeTab,
+  cols = 3,
   items,
   demandesRecues,
   demandesEnvoyees,
@@ -78,11 +98,14 @@ export function MyMarketplaceListings({
   onChanged,
 }: MyMarketplaceListingsProps) {
   const { toast } = useToast()
-  const [tab, setTab] = useState<PanelTab>('annonces')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [activeThread, setActiveThread] = useState<DiscussionSummary | null>(null)
 
-  const pendingRecues = demandesRecues.filter((d) => d.statut === 'EN_ATTENTE').length
+  const achatsPayes = achats.filter((p) => p.statut === 'PAYE')
+  const ventesPayees = ventes.filter((p) => p.statut === 'PAYE')
+  const totalPaye = achatsPayes.reduce((sum, p) => sum + Number(p.montant), 0)
+  const totalVentes = ventesPayees.reduce((sum, p) => sum + Number(p.montant), 0)
+  const HeaderIcon = TAB_HEADER[activeTab].icon
 
   const handleStatusChange = async (
     annonce: AnnonceMeuble,
@@ -150,56 +173,9 @@ export function MyMarketplaceListings({
   return (
     <div className="rounded-[1.5rem] border border-ink/[0.08] bg-white">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/[0.06] px-5 py-3.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setTab('annonces')}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
-              tab === 'annonces' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
-            )}
-          >
-            <Sofa className="size-3.5" />
-            Mes annonces ({items.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('discussions')}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
-              tab === 'discussions' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
-            )}
-          >
-            <MessageCircle className="size-3.5" />
-            Discussions ({discussions.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('demandes')}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
-              tab === 'demandes' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
-            )}
-          >
-            <Inbox className="size-3.5" />
-            Demandes ({demandesRecues.length + demandesEnvoyees.length})
-            {pendingRecues > 0 && (
-              <span className="rounded-full bg-clay px-1.5 py-0.5 text-[10px] font-bold text-white">
-                {pendingRecues}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('paiements')}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
-              tab === 'paiements' ? 'bg-ink text-cream' : 'text-ink-soft hover:bg-cream hover:text-ink',
-            )}
-          >
-            <CreditCard className="size-3.5" />
-            Paiements ({achats.length + ventes.length})
-          </button>
+        <div className="flex items-center gap-2">
+          <HeaderIcon className="size-4 text-ink-soft" />
+          <p className="text-[13.5px] font-semibold text-ink">{TAB_HEADER[activeTab].title}</p>
         </div>
 
         <button
@@ -217,7 +193,7 @@ export function MyMarketplaceListings({
           <Loader2 className="size-4 animate-spin" />
           Chargement...
         </div>
-      ) : tab === 'annonces' ? (
+      ) : activeTab === 'annonces' ? (
         items.length === 0 ? (
           <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
             <Package className="size-8 text-ink-soft/40" />
@@ -233,100 +209,129 @@ export function MyMarketplaceListings({
             </button>
           </div>
         ) : (
-          <div className="divide-y divide-ink/[0.05]">
+          <div
+            className={cn(
+              'grid gap-4 p-4',
+              cols === 2 && 'grid-cols-1 sm:grid-cols-2',
+              cols === 3 && 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
+              cols === 4 && 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4',
+            )}
+          >
             {items.map((item) => {
               const status = STATUT_META[item.statut]
               const busy = busyId === item.id
               return (
-                <div
+                <article
                   key={item.id}
-                  className="flex flex-wrap items-center gap-3 p-4 transition hover:bg-cream/40 sm:flex-nowrap"
+                  className="group overflow-hidden rounded-[1.5rem] border border-ink/[0.06] bg-white transition-all duration-500 hover:-translate-y-1 hover:shadow-lift"
                 >
-                  <img
-                    src={item.photoUrl || categoryImage(item.categorie)}
-                    alt={item.titre}
-                    className="size-14 shrink-0 rounded-xl object-cover"
-                  />
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={cn(
-                          'rounded-full px-2 py-0.5 text-[9px] font-semibold',
-                          status.className,
-                        )}
-                      >
-                        {status.label}
-                      </span>
-                      <span className="rounded-full bg-cream px-2 py-0.5 text-[9px] font-semibold text-ink-soft">
-                        {labelCategorie(item.categorie)} · {labelTypeOffre(item.typeOffre)} ·{' '}
-                        {labelEtat(item.etat)}
-                      </span>
-                      <span className="text-[9.5px] text-ink-soft">{item.ville}</span>
-                    </div>
-                    <p className="mt-0.5 truncate text-[13px] font-semibold">{item.titre}</p>
-                    <p className="text-[11.5px] font-semibold text-clay-deep">
-                      {item.typeOffre === 'DON'
-                        ? 'Gratuit (Don)'
-                        : item.typeOffre === 'ECHANGE'
-                          ? `Échange${item.echangeContre ? ` · contre : ${item.echangeContre}` : ''}`
-                          : TND(Number(item.prix))}
-                    </p>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <select
-                      aria-label={`Statut de ${item.titre}`}
-                      disabled={busy}
-                      value={item.statut}
-                      onChange={(e) =>
-                        handleStatusChange(
-                          item,
-                          e.target.value as Exclude<StatutMeuble, 'RETIREE'>,
-                        )
-                      }
-                      className="rounded-xl border border-ink/10 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-ink focus:border-clay focus:outline-none disabled:opacity-50"
-                    >
-                      <option value="ACTIVE">Active</option>
-                      <option value="RESERVEE">Réservée</option>
-                      <option value="VENDUE">Vendue</option>
-                    </select>
+                  <div className="relative p-2">
                     <button
                       type="button"
-                      title="Détail"
                       onClick={() => onInspect(item)}
-                      className="grid size-8 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
+                      className="block w-full"
                     >
-                      <ArrowUpRight className="size-3.5" />
+                      <Photo
+                        src={item.photoUrl || categoryImage(item.categorie)}
+                        alt={item.titre}
+                        rounded="rounded-[1.15rem]"
+                        className="aspect-[4/3.3]"
+                        imgClassName="group-hover:scale-[1.04]"
+                      />
                     </button>
-                    <button
-                      type="button"
-                      title="Modifier"
-                      onClick={() => onEdit(item)}
-                      className="grid size-8 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
-                    >
-                      <Pencil className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Supprimer"
-                      disabled={busy}
-                      onClick={() => handleDelete(item)}
-                      className="grid size-8 place-items-center rounded-full text-rust/60 transition hover:bg-rust-soft hover:text-rust disabled:opacity-40"
-                    >
-                      {busy ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="size-3.5" />
+                    <span
+                      className={cn(
+                        'absolute right-4 top-4 rounded-full px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.06em] shadow-xs',
+                        status.className,
                       )}
-                    </button>
+                    >
+                      {status.label}
+                    </span>
+                    <span className="absolute bottom-4 left-4 rounded-full bg-ink/90 px-2 py-1 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-cream">
+                      {labelEtat(item.etat)}
+                    </span>
                   </div>
-                </div>
+
+                  <div className="px-3.5 pb-4 pt-1">
+                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-ink-soft">
+                      {labelCategorie(item.categorie)} · {labelTypeOffre(item.typeOffre)} ·{' '}
+                      {item.ville}
+                    </p>
+                    <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] text-[13.5px] font-semibold leading-snug">
+                      {item.titre}
+                    </h3>
+                    <div className="mt-2 flex items-baseline">
+                      <p className="text-[17px] font-semibold tracking-[-0.03em] text-clay-deep">
+                        {item.typeOffre === 'DON'
+                          ? 'Gratuit'
+                          : item.typeOffre === 'ECHANGE'
+                            ? 'Échange'
+                            : TND(Number(item.prix))}
+                      </p>
+                    </div>
+                    {item.echangeContre && (
+                      <p className="mt-1 truncate text-[11px] font-medium text-ink-soft">
+                        Contre : <span className="text-ink">{item.echangeContre}</span>
+                      </p>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-ink/[0.07] pt-3">
+                      <select
+                        aria-label={`Statut de ${item.titre}`}
+                        disabled={busy}
+                        value={item.statut}
+                        onChange={(e) =>
+                          handleStatusChange(
+                            item,
+                            e.target.value as Exclude<StatutMeuble, 'RETIREE'>,
+                          )
+                        }
+                        className="rounded-xl border border-ink/10 bg-cream/60 px-2.5 py-1 text-[11px] font-semibold text-ink focus:border-clay focus:outline-none disabled:opacity-50"
+                      >
+                        <option value="ACTIVE">Active</option>
+                        <option value="RESERVEE">Réservée</option>
+                        <option value="VENDUE">Vendue</option>
+                      </select>
+
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          title="Détail"
+                          onClick={() => onInspect(item)}
+                          className="grid size-7 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
+                        >
+                          <ArrowUpRight className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Modifier"
+                          onClick={() => onEdit(item)}
+                          className="grid size-7 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
+                        >
+                          <Pencil className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Supprimer"
+                          disabled={busy}
+                          onClick={() => handleDelete(item)}
+                          className="grid size-7 place-items-center rounded-full text-rust/60 transition hover:bg-rust-soft hover:text-rust disabled:opacity-40"
+                        >
+                          {busy ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="size-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
               )
             })}
           </div>
         )
-      ) : tab === 'discussions' ? (
+      ) : activeTab === 'discussions' ? (
         discussions.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
             <MessageCircle className="size-8 text-ink-soft/40" />
@@ -394,7 +399,7 @@ export function MyMarketplaceListings({
             </div>
           </div>
         )
-      ) : tab === 'demandes' ? (
+      ) : activeTab === 'demandes' ? (
         demandesRecues.length === 0 && demandesEnvoyees.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
             <Send className="size-8 text-ink-soft/40" />
@@ -519,68 +524,92 @@ export function MyMarketplaceListings({
             </div>
           </div>
         )
-      ) : achats.length === 0 && ventes.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-          <CreditCard className="size-8 text-ink-soft/40" />
-          <p className="text-[13px] font-semibold text-ink">Aucun paiement enregistré</p>
-          <p className="text-[11.5px] text-ink-soft">
-            Vos reçus d'achats et vos ventes apparaîtront ici après paiement.
-          </p>
-        </div>
       ) : (
         <div className="space-y-4 p-4">
-          {achats.length > 0 && (
-            <div>
-              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
-                Mes achats ({achats.length})
+          <div className="grid gap-3 border-b border-ink/[0.06] pb-4">
+            <div className="rounded-2xl border border-ink/[0.08] bg-cream/40 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
+                Total payé (mes achats)
               </p>
-              <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
-                {achats.map((p) => (
-                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
-                    <div>
-                      <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
-                      <p className="text-[11px] text-ink-soft">
-                        Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
-                        {p.methode}
-                        {p.carteMasquee ? ` (${p.carteMasquee})` : ''} · Vendeur : {p.vendeurNom}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-[13.5px] font-bold text-clay-deep">{TND(Number(p.montant))}</p>
-                      <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[9.5px] font-semibold text-sage">
-                        {p.statut === 'PAYE' ? 'Payé' : 'À la livraison'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {ventes.length > 0 && (
-            <div>
-              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
-                Mes ventes ({ventes.length})
+              <p className="mt-1 text-[20px] font-bold text-clay-deep">{TND(totalPaye)}</p>
+              <p className="text-[11px] text-ink-soft">
+                {achatsPayes.length} achat{achatsPayes.length > 1 ? 's' : ''} payé{achatsPayes.length > 1 ? 's' : ''}
               </p>
-              <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
-                {ventes.map((p) => (
-                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
-                    <div>
-                      <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
-                      <p className="text-[11px] text-ink-soft">
-                        Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
-                        Acheteur : {p.acheteurNom} · {p.methode}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-[13.5px] font-bold text-sage">{TND(Number(p.montant))}</p>
-                      <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[9.5px] font-semibold text-sage">
-                        {p.statut === 'PAYE' ? 'Encaissé' : 'À la livraison'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
+            <div className="rounded-2xl border border-ink/[0.08] bg-cream/40 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
+                Argent entré (mes ventes)
+              </p>
+              <p className="mt-1 text-[20px] font-bold text-sage">{TND(totalVentes)}</p>
+              <p className="text-[11px] text-ink-soft">
+                {ventesPayees.length} vente{ventesPayees.length > 1 ? 's' : ''} encaissée{ventesPayees.length > 1 ? 's' : ''}
+              </p>
+            </div>
+          </div>
+          {achats.length === 0 && ventes.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+              <CreditCard className="size-8 text-ink-soft/40" />
+              <p className="text-[13px] font-semibold text-ink">Aucun paiement enregistré</p>
+              <p className="text-[11.5px] text-ink-soft">
+                Vos reçus d'achats et vos ventes apparaîtront ici après paiement.
+              </p>
+            </div>
+          ) : (
+            <>
+              {achats.length > 0 && (
+                <div>
+                  <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
+                    Mes achats ({achats.length})
+                  </p>
+                  <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+                    {achats.map((p) => (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                        <div>
+                          <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
+                          <p className="text-[11px] text-ink-soft">
+                            Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
+                            {p.methode}
+                            {p.carteMasquee ? ` (${p.carteMasquee})` : ''} · Vendeur : {p.vendeurNom}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[13.5px] font-bold text-clay-deep">{TND(Number(p.montant))}</p>
+                          <span className={cn('rounded-full px-2 py-0.5 text-[9.5px] font-semibold', PAIEMENT_META[p.statut].className)}>
+                            {PAIEMENT_META[p.statut].label}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {ventes.length > 0 && (
+                <div>
+                  <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
+                    Mes ventes ({ventes.length})
+                  </p>
+                  <div className="divide-y divide-ink/[0.06] rounded-2xl border border-ink/[0.08]">
+                    {ventes.map((p) => (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                        <div>
+                          <p className="text-[12.5px] font-semibold text-ink">{p.annonceTitre}</p>
+                          <p className="text-[11px] text-ink-soft">
+                            Réf. <span className="font-mono font-semibold text-ink">{p.referenceTransaction}</span> ·{' '}
+                            Acheteur : {p.acheteurNom} · {p.methode}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[13.5px] font-bold text-sage">{TND(Number(p.montant))}</p>
+                          <span className={cn('rounded-full px-2 py-0.5 text-[9.5px] font-semibold', PAIEMENT_META[p.statut].className)}>
+                            {p.statut === 'PAYE' ? 'Encaissé' : PAIEMENT_META[p.statut].label}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

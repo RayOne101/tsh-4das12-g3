@@ -34,18 +34,21 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
     private final DemandeMeubleRepository demandeRepository;
     private final UserClient userClient;
     private final MarketplaceEventProducer eventProducer;
+    private final INotificationMeubleService notificationService;
 
     @Autowired
     public PaiementMeubleServiceImpl(PaiementMeubleRepository paiementRepository,
                                      AnnonceMeubleRepository annonceRepository,
                                      DemandeMeubleRepository demandeRepository,
                                      @Autowired(required = false) UserClient userClient,
-                                     @Autowired(required = false) MarketplaceEventProducer eventProducer) {
+                                     @Autowired(required = false) MarketplaceEventProducer eventProducer,
+                                     @Autowired(required = false) INotificationMeubleService notificationService) {
         this.paiementRepository = paiementRepository;
         this.annonceRepository = annonceRepository;
         this.demandeRepository = demandeRepository;
         this.userClient = userClient;
         this.eventProducer = eventProducer;
+        this.notificationService = notificationService;
     }
 
     @Override
@@ -88,6 +91,7 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
 
         if (dto.methode() == MethodePaiement.CARTE_BANCAIRE) {
             if (carteRefusee(dto)) {
+                paiement.setCarteMasquee(masquerNumero(dto.numeroCarte()));
                 return PaiementMapper.toResponse(paiementRepository.save(paiement));
             }
             paiement.setCarteMasquee(validerEtMasquerCarte(dto));
@@ -112,6 +116,33 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
         }
 
         PaiementMeuble saved = paiementRepository.save(paiement);
+        if (notificationService != null) {
+            boolean payeDirect = saved.getStatut() == StatutPaiement.PAYE;
+            notificationService.notifier(
+                    annonce.getVendeurId(),
+                    acheteurId,
+                    nomOfficiel,
+                    annonce.getId(),
+                    annonce.getTitre(),
+                    TypeNotificationMeuble.PAIEMENT_RECU,
+                    payeDirect ? "Paiement reçu !" : "Réservation à la livraison",
+                    payeDirect
+                            ? nomOfficiel + " a payé " + annonce.getPrix() + " DT pour « " + annonce.getTitre() + " » (réf. " + reference + ")"
+                            : nomOfficiel + " a réservé « " + annonce.getTitre() + " » à la livraison (réf. " + reference + ")",
+                    false);
+            notificationService.notifier(
+                    acheteurId,
+                    acheteurId,
+                    annonce.getVendeurNom(),
+                    annonce.getId(),
+                    annonce.getTitre(),
+                    TypeNotificationMeuble.PAIEMENT_EFFECTUE,
+                    payeDirect ? "Paiement effectué" : "Commande enregistrée",
+                    payeDirect
+                            ? "Votre paiement de " + annonce.getPrix() + " DT pour « " + annonce.getTitre() + " » est confirmé (réf. " + reference + ")"
+                            : "Votre commande à la livraison pour « " + annonce.getTitre() + " » est enregistrée (réf. " + reference + ")",
+                    true);
+        }
         if (eventProducer != null) {
             eventProducer.publierEvenement(
                     "PAIEMENT_EFFECTUE",
@@ -154,6 +185,14 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
         return "**** **** **** " + digits.substring(digits.length() - 4);
     }
 
+    private static String masquerNumero(String numeroCarte) {
+        String digits = numeroCarte == null ? "" : numeroCarte.replaceAll("\\D", "");
+        if (digits.length() < 4) {
+            return null;
+        }
+        return "**** **** **** " + digits.substring(digits.length() - 4);
+    }
+
     private static boolean carteRefusee(PaiementRequest dto) {
         if (dto.titulaireCarte() == null || dto.titulaireCarte().isBlank()) {
             return false;
@@ -176,7 +215,7 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
         int mois = Integer.parseInt(parts[0]);
         int annee = 2000 + Integer.parseInt(parts[1]);
         LocalDate fin = LocalDate.of(annee, mois, 1).plusMonths(1).minusDays(1);
-        return !LocalDate.now().isBefore(fin);
+        return LocalDate.now().isAfter(fin);
     }
 
     private static boolean luhnValide(String numero) {

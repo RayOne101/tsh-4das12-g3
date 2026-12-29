@@ -41,6 +41,7 @@ jobs:
         run: |
           cd ~/tsh-4das12-g3
           git pull origin main
+          export MINIO_PUBLIC_URL="$KEYCLOAK_PUBLIC_URL"
           docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env pull
           docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env up -d --no-build
           docker pull ghcr.io/rayone101/tsh-frontend:${IMAGE_TAG}

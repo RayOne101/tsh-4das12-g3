@@ -270,6 +270,8 @@ uniquement dans les fichiers `.env` ignorés par Git; ne partagez pas de comptes
 Pour un déploiement derrière le tunnel HTTPS, définissez `KEYCLOAK_PUBLIC_URL` sur
 l'origine publique du site (sans chemin ni slash final). Le workflow CD accepte aussi
 cette valeur comme variable GitHub `KEYCLOAK_PUBLIC_URL` ou comme entrée du lancement manuel.
+Le workflow utilise cette même origine HTTPS pour les URLs publiques des fichiers MinIO
+(photos et médias servis par le proxy frontal).
 
 ---
 

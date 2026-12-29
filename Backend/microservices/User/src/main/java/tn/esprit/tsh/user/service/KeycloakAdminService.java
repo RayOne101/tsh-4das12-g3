@@ -45,6 +45,15 @@ public class KeycloakAdminService {
      * Cree l'utilisateur dans Keycloak avec son mot de passe et retourne son keycloakId (UUID).
      */
     public String creerUtilisateur(String nom, String email, String password) {
+        return creerUtilisateur(nom, email, password, null);
+    }
+
+    /**
+     * Cree l'utilisateur dans Keycloak avec son mot de passe, lui attribue un role realm optionnel,
+     * et retourne son keycloakId (UUID).
+     */
+    @SuppressWarnings("unchecked")
+    public String creerUtilisateur(String nom, String email, String password, String realmRoleName) {
         String adminToken = obtenirTokenAdmin();
 
         String[] parts = nom.trim().split("\\s+", 2);
@@ -64,6 +73,7 @@ public class KeycloakAdminService {
                         "temporary", false))
         );
 
+        String userId;
         try {
             ResponseEntity<Void> response = restClient.post()
                     .uri(keycloakUrl + "/admin/realms/" + realm + "/users")
@@ -78,7 +88,7 @@ public class KeycloakAdminService {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Keycloak n'a pas retourne l'identifiant utilisateur");
             }
             String path = location.getPath();
-            return path.substring(path.lastIndexOf('/') + 1);
+            userId = path.substring(path.lastIndexOf('/') + 1);
         } catch (HttpClientErrorException.Conflict e) {
             throw new ConflictException("Un compte existe deja avec cette adresse email");
         } catch (HttpClientErrorException e) {
@@ -88,6 +98,28 @@ public class KeycloakAdminService {
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Serveur d'authentification Keycloak indisponible", e);
         }
+
+        if (realmRoleName != null && !realmRoleName.isBlank() && !"ROLE_USER".equals(realmRoleName)) {
+            try {
+                Map<String, Object> roleObj = restClient.get()
+                        .uri(keycloakUrl + "/admin/realms/" + realm + "/roles/" + realmRoleName)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .retrieve()
+                        .body(Map.class);
+                if (roleObj != null) {
+                    restClient.post()
+                            .uri(keycloakUrl + "/admin/realms/" + realm + "/users/" + userId + "/role-mappings/realm")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(List.of(roleObj))
+                            .retrieve()
+                            .toBodilessEntity();
+                }
+            } catch (Exception e) {
+                // Keep created user even if optional role mapping fails
+            }
+        }
+        return userId;
     }
 
     /**

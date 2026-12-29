@@ -97,7 +97,11 @@ public class UtilisateurController {
             if (!validator.validate(request).isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Donnees d'inscription invalides");
             }
-            return ResponseEntity.status(HttpStatus.CREATED).body(inscriptionService.inscrire(request, fichier));
+            String keycloakId = keycloakAdminService.creerUtilisateur(
+                    nom.trim(), email.trim().toLowerCase(), password, accountType.realmRole().name());
+            String photoUrl = mediaStorageService.uploadAvatar(keycloakId, fichier);
+            UtilisateurResponse created = utilisateurService.inscrireUtilisateur(keycloakId, nom, email, telephone, photoUrl);
+            return ResponseEntity.status(HttpStatus.CREATED).body(created);
         }
 
         String keycloakId = keycloakAdminService.creerUtilisateur(nom.trim(), email.trim().toLowerCase(), password);

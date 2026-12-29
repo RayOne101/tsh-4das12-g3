@@ -15,6 +15,7 @@ import { Marketplace } from '@/pages/Marketplace'
 import { Transport } from '@/pages/Transport'
 import { HowItWorks } from '@/pages/HowItWorks'
 import { Login } from '@/pages/Login'
+import { ForgotPassword } from '@/pages/ForgotPassword'
 import { SessionExpired } from '@/pages/SessionExpired'
 import { Onboarding } from '@/pages/Onboarding'
 import { NotFound } from '@/pages/NotFound'
@@ -44,6 +45,7 @@ export default function App() {
         </Route>
 
         <Route path="/connexion" element={<Login />} />
+        <Route path="/mot-de-passe-oublie" element={<ForgotPassword />} />
         <Route path="/session-expiree" element={<SessionExpired />} />
         <Route path="/bienvenue" element={<Onboarding />} />
 

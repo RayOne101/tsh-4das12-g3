@@ -37,7 +37,9 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST,
-                                "/api/utilisateurs/inscriptions", "/api/utilisateurs/register").permitAll()
+                                "/api/utilisateurs/inscriptions",
+                                "/api/utilisateurs/register",
+                                "/api/utilisateurs/forgot-password").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())

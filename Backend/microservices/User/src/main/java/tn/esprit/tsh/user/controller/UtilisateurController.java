@@ -106,6 +106,21 @@ public class UtilisateurController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
+    @PostMapping("/forgot-password")
+    @Operation(summary = "Envoyer un lien de reinitialisation de mot de passe")
+    @ApiResponse(responseCode = "200", description = "Email envoye si le compte existe")
+    @ApiResponse(responseCode = "400", description = "Adresse email invalide")
+    public ResponseEntity<Map<String, String>> motDePasseOublie(@RequestBody Map<String, String> body) {
+        String email = body != null ? body.get("email") : null;
+        if (email == null || !email.contains("@") || email.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Adresse email invalide");
+        }
+        keycloakAdminService.envoyerLienReinitialisation(email);
+        return ResponseEntity.ok(Map.of(
+                "message", "Si un compte existe avec cette adresse e-mail, un lien de réinitialisation a été envoyé."
+        ));
+    }
+
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Lister tous les utilisateurs (admin)")
@@ -131,7 +146,12 @@ public class UtilisateurController {
     @ApiResponse(responseCode = "409", description = "Email ou telephone deja utilise")
     public ResponseEntity<UtilisateurResponse> mettreAJourProfil(@AuthenticationPrincipal Jwt jwt,
                                                                  @Valid @RequestBody ProfilUpdateRequest dto) {
-        return ResponseEntity.ok(utilisateurService.mettreAJourProfil(profilConnecte(jwt).getId(), dto));
+        Utilisateur current = profilConnecte(jwt);
+        UtilisateurResponse updated = utilisateurService.mettreAJourProfil(current.getId(), dto);
+        if (dto.email() != null && !dto.email().trim().equalsIgnoreCase(current.getEmail())) {
+            keycloakAdminService.mettreAJourEmail(current.getKeycloakId(), dto.email());
+        }
+        return ResponseEntity.ok(updated);
     }
 
     @PostMapping(value = "/me/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

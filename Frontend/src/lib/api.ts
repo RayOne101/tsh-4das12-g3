@@ -283,6 +283,18 @@ export function registerProfile(nom: string, email: string, telephone: string | 
   return updateProfile({ nom, email, telephone })
 }
 
+export function requestPasswordReset(email: string) {
+  return apiFetch<{ message: string }>(
+    '/utilisateurs/forgot-password',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    },
+    false,
+  )
+}
+
 // ─── Marketplace (Meubles) ────────────────────────────────────────────────────
 
 export type CategorieMeuble =

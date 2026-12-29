@@ -90,6 +90,71 @@ public class KeycloakAdminService {
         }
     }
 
+    /**
+     * Met a jour l'email et le username dans Keycloak lors de la modification du profil.
+     */
+    public void mettreAJourEmail(String keycloakId, String nouvelEmail) {
+        if (keycloakId == null || keycloakId.isBlank() || nouvelEmail == null || nouvelEmail.isBlank()) {
+            return;
+        }
+        String adminToken = obtenirTokenAdmin();
+        String email = nouvelEmail.trim().toLowerCase();
+        Map<String, Object> payload = Map.of(
+                "username", email,
+                "email", email,
+                "emailVerified", true
+        );
+        try {
+            restClient.put()
+                    .uri(keycloakUrl + "/admin/realms/" + realm + "/users/" + keycloakId)
+                    .header("Authorization", "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.Conflict e) {
+            throw new ConflictException("Un compte existe deja avec cette adresse email");
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Impossible de synchroniser l'email avec Keycloak", e);
+        }
+    }
+
+    /**
+     * Declenche l'envoi de l'email de reinitialisation de mot de passe via Keycloak (SMTP/Mailpit).
+     * Retourne sans erreur si l'email est inconnu pour ne pas divulguer l'existence du compte.
+     */
+    @SuppressWarnings("unchecked")
+    public void envoyerLienReinitialisation(String emailInput) {
+        if (emailInput == null || emailInput.isBlank()) {
+            return;
+        }
+        String email = emailInput.trim().toLowerCase();
+        String adminToken = obtenirTokenAdmin();
+        try {
+            List<Map<String, Object>> users = restClient.get()
+                    .uri(keycloakUrl + "/admin/realms/" + realm + "/users?email=" + email + "&exact=true")
+                    .header("Authorization", "Bearer " + adminToken)
+                    .retrieve()
+                    .body(List.class);
+            if (users == null || users.isEmpty()) {
+                return;
+            }
+            Object id = users.get(0).get("id");
+            if (!(id instanceof String userId) || userId.isBlank()) {
+                return;
+            }
+            restClient.put()
+                    .uri(keycloakUrl + "/admin/realms/" + realm + "/users/" + userId + "/execute-actions-email")
+                    .header("Authorization", "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(List.of("UPDATE_PASSWORD"))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Impossible d'envoyer l'email de reinitialisation", e);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private String obtenirTokenAdmin() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();

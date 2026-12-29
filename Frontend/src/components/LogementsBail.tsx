@@ -5,8 +5,8 @@ import { logementsApi, type LogementBail, type StatutAnnonceLogement } from '@/l
 import { useAuth } from '@/lib/auth'
 import { useToast } from '@/lib/toast'
 
-const montant = (n: number) => n.toLocaleString('fr-TN', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' DT'
-const types = { STUDIO: 'Studio', APARTMENT: 'Appartement', HOUSE: 'Maison', OTHER: 'Logement' }
+export const montant = (n: number) => n.toLocaleString('fr-TN', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' DT'
+export const types = { STUDIO: 'Studio', APARTMENT: 'Appartement', HOUSE: 'Maison', OTHER: 'Logement' }
 const lien = (id: string) => '/app/contrats?logement=' + encodeURIComponent(id)
 
 export function AnnoncesBail({

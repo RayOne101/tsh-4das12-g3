@@ -128,9 +128,12 @@ export interface LogementBail {
   disponibilite: boolean
 }
 
-interface AnnonceBail {
+export interface AnnonceBail {
   id: string
   title: string
+  type: LogementBail['typeLogement']
+  furnished: boolean
+  bedroomCount: number
   city: string
   district: string | null
   rent: number
@@ -142,6 +145,21 @@ export type StatutAnnonceLogement = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REMOV
 export interface MonLogement extends AnnonceBail {
   status: StatutAnnonceLogement
   moderationNote: string | null
+}
+
+export interface AnnonceAModerer extends MonLogement {
+  description: string | null
+  address: string
+  availableFrom: string
+  createdAt: string
+}
+
+export interface FiltresLogement {
+  ville: string
+  type: string
+  loyerMin: string
+  loyerMax: string
+  meuble: boolean
 }
 
 export interface NouveauLogement {
@@ -161,6 +179,20 @@ export interface NouveauLogement {
 export const logementsApi = {
   annonces: (page: number, signal: AbortSignal) =>
     apiFetch<{ content: AnnonceBail[]; totalPages: number }>(`/logements?page=${page}&size=6`, { signal }, false),
+  rechercher: (filtres: FiltresLogement, page: number, signal: AbortSignal) => {
+    const query = new URLSearchParams({ page: String(page), size: '12' })
+    for (const champ of ['ville', 'type', 'loyerMin', 'loyerMax'] as const) {
+      if (filtres[champ]) query.set(champ, filtres[champ])
+    }
+    if (filtres.meuble) query.set('meuble', 'true')
+    return apiFetch<{ content: AnnonceBail[]; totalPages: number; totalElements: number }>(
+      `/logements/recherche?${query}`, { signal }, false)
+  },
+  enAttente: (page: number, signal: AbortSignal) =>
+    apiFetch<{ content: AnnonceAModerer[]; totalPages: number; totalElements: number }>(
+      `/logements/moderation/en-attente?page=${page}&size=10`, { signal }),
+  approuver: (id: string) => apiFetch<MonLogement>(`/logements/moderation/${id}/approve`, { method: 'POST' }),
+  refuser: (id: string, note: string) => postJson<MonLogement>(`/logements/moderation/${id}/reject`, { note }),
   mesAnnonces: (page: number, signal: AbortSignal) =>
     apiFetch<{ content: MonLogement[]; totalPages: number }>(`/logements/mes-annonces?page=${page}&size=10`, { signal }),
   creer: (logement: NouveauLogement) => postJson<MonLogement>('/logements', logement),

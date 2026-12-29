@@ -10,13 +10,14 @@ import {
   Truck,
 } from 'lucide-react'
 import { PageHeader, Panel } from '@/components/AppBits'
+import { ModerationLogements } from '@/components/ModerationLogements'
 import { StatCard } from '@/components/ui'
 import { USE_MOCKS, listAccounts, type Profile } from '@/lib/api'
 import { adminUsers } from '@/lib/data'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
-type Tab = 'utilisateurs' | 'signalements'
+type Tab = 'utilisateurs' | 'logements' | 'signalements'
 type AccountRole = Profile['role']
 type AccountSummary = Pick<Profile, 'id' | 'nom' | 'email' | 'role' | 'telephone' | 'verifie'>
 
@@ -71,7 +72,7 @@ export function Admin() {
       <PageHeader
         eyebrow="Administration"
         title="Gestion des utilisateurs & Sécurité"
-        description="Consultation des comptes de la communauté et traitement des signalements."
+        description="Consultation des comptes, vérification des logements et traitement des signalements."
         actions={!USE_MOCKS && (
           <button
             type="button"
@@ -97,9 +98,10 @@ export function Admin() {
           {(
             [
               ['utilisateurs', 'Comptes utilisateurs'],
+              ['logements', 'Logements à vérifier'],
               ['signalements', 'Signalements & Abus'],
             ] as const
-          ).map(([value, label]) => (
+          ).filter(([value]) => value !== 'logements' || !USE_MOCKS).map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -194,6 +196,8 @@ export function Admin() {
           )}
         </Panel>
       )}
+
+      {tab === 'logements' && <ModerationLogements key={refresh} />}
 
       {tab === 'signalements' && (
         <div className="mt-4 space-y-3">

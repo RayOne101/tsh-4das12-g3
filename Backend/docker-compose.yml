@@ -209,6 +209,8 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.retention.time=7d"
+      - "--web.external-url=/prometheus/"
+      - "--web.route-prefix=/prometheus"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

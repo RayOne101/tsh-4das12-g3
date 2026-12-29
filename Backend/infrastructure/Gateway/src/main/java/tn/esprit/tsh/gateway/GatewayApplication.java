@@ -19,6 +19,13 @@ public class GatewayApplication {
     public RouteLocator gatewayRoutes(RouteLocatorBuilder builder) {
         return builder.routes()
                 // Microservice User (Profil, inscription, liste admin)
+                .route("communication-service", r -> r
+                        .path("/api/conversations/**", "/api/notifications/**")
+                        .uri("lb://COMMUNICATION"))
+                .route("review-service", r -> r
+                        .path("/api/avis/**", "/api/reclamations/**", "/api/admin/reclamations/**", "/api/admin/avis/**")
+                        .uri("lb://REVIEW"))
+
                 .route("user-service", r -> r
                         .path("/api/utilisateurs/**")
                         .uri("lb://USER"))
@@ -49,6 +56,8 @@ public class GatewayApplication {
                         .uri("lb://TRANSPORT"))
 
                 // Routes OpenAPI / Swagger pour le portail central Swagger UI (/swagger-ui.html)
+                .route("communication-docs", r -> r.path("/v3/api-docs/communication").filters(f -> f.setPath("/v3/api-docs")).uri("lb://COMMUNICATION"))
+                .route("review-docs", r -> r.path("/v3/api-docs/review").filters(f -> f.setPath("/v3/api-docs")).uri("lb://REVIEW"))
                 .route("user-docs", r -> r.path("/v3/api-docs/user").filters(f -> f.setPath("/v3/api-docs")).uri("lb://USER"))
                 .route("housing-docs", r -> r.path("/v3/api-docs/housing").filters(f -> f.setPath("/v3/api-docs")).uri("lb://HOUSING"))
                 .route("colocation-docs", r -> r.path("/v3/api-docs/colocation").filters(f -> f.setPath("/v3/api-docs")).uri("lb://COLOCATION"))

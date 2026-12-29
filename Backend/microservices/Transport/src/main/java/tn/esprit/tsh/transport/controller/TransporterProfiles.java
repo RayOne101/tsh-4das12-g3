@@ -1,5 +1,7 @@
 package tn.esprit.tsh.transport.controller;
 
+import static tn.esprit.tsh.transport.controller.TransportText.stripWhitespace;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.util.List;
@@ -22,18 +24,24 @@ class TransporterProfiles {
         this.jdbc = jdbc;
     }
 
-    List<Profile> search(String city, String vehicle, boolean helperIncluded) {
+    List<Profile> search(String city, String vehicle, boolean helperIncluded,
+                         BigDecimal maxRate, BigDecimal minCapacity) {
         return jdbc.sql("SELECT " + PUBLIC_COLUMNS + ", NULL AS phone FROM transporter_profiles " + """
                 WHERE active
-                  AND (:city = '' OR LOWER(city) = LOWER(:city)
+                  AND (:city = '' OR LOWER(BTRIM(city, :whitespace)) = LOWER(:city)
                        OR POSITION(LOWER(:city) IN LOWER(zones)) > 0)
                   AND (:vehicle = '' OR POSITION(LOWER(:vehicle) IN LOWER(vehicle)) > 0)
                   AND (NOT :helper OR helper_included)
+                  AND (:maxRate <= 0 OR base_rate <= :maxRate)
+                  AND (:minCapacity <= 0 OR capacity >= :minCapacity)
                 ORDER BY name, id
                 """)
                 .param("city", city)
+                .param("whitespace", TransportText.WHITESPACE_CHARACTERS)
                 .param("vehicle", vehicle)
                 .param("helper", helperIncluded)
+                .param("maxRate", maxRate)
+                .param("minCapacity", minCapacity)
                 .query(Profile.class)
                 .list();
     }
@@ -107,16 +115,16 @@ class TransporterProfiles {
     private JdbcClient.StatementSpec bind(JdbcClient.StatementSpec statement, String owner,
                                           TransporterProfileInput input) {
         return statement.param("owner", owner)
-                .param("name", input.name().strip())
+                .param("name", stripWhitespace(input.name()))
                 .param("phone", input.phone())
-                .param("city", input.city().strip())
-                .param("zones", input.zones().strip())
-                .param("vehicle", input.vehicle().strip())
+                .param("city", stripWhitespace(input.city()))
+                .param("zones", stripWhitespace(input.zones()))
+                .param("vehicle", stripWhitespace(input.vehicle()))
                 .param("capacity", input.capacity())
                 .param("baseRate", input.baseRate())
-                .param("availability", input.availability().strip())
+                .param("availability", stripWhitespace(input.availability()))
                 .param("helper", input.helperIncluded())
-                .param("description", input.description() == null ? "" : input.description().strip());
+                .param("description", input.description() == null ? "" : stripWhitespace(input.description()));
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

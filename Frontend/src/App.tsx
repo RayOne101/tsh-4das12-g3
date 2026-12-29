@@ -8,11 +8,13 @@ import { RequireAdmin } from '@/components/RequireAdmin'
 import { ScrollToTop } from '@/components/Layouts'
 import { useAuth } from '@/lib/auth'
 import type { Role } from '@/lib/data'
+import { TRANSPORT_PAYMENT_PATH } from '@/lib/transportPayments'
 import { HousingSearch } from '@/pages/HousingSearch'
 import { HousingDetail } from '@/pages/HousingDetail'
 import { Colocation } from '@/pages/Colocation'
 import { Marketplace } from '@/pages/Marketplace'
 import { Transport } from '@/pages/Transport'
+import { TransportPayment } from '@/pages/TransportPayment'
 import { HowItWorks } from '@/pages/HowItWorks'
 import { Login } from '@/pages/Login'
 import { ForgotPassword } from '@/pages/ForgotPassword'
@@ -40,6 +42,7 @@ export default function App() {
           <Route path="/colocation" element={<Colocation />} />
           <Route path="/meubles" element={<Marketplace />} />
           <Route path="/demenagement" element={<Transport />} />
+          <Route path={TRANSPORT_PAYMENT_PATH} element={<TransportPayment />} />
           <Route path="/comment-ca-marche" element={<HowItWorks />} />
           <Route path="*" element={<NotFound />} />
         </Route>

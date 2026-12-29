@@ -7,6 +7,8 @@ export interface MoveDetails {
   time?: string | null
   volumeDescription: string
   notes: string | null
+  googleMapsUrl?: string | null
+  furniturePhotos?: string[]
 }
 
 export interface MoveDetailsInput extends MoveDetails {
@@ -16,6 +18,11 @@ export interface MoveDetailsInput extends MoveDetails {
 export interface TransportRequestInput extends MoveDetailsInput {
   budget?: number
   transporterId?: string
+}
+
+export interface TransportDirectBookingInput extends MoveDetailsInput {
+  transporterId: string
+  time: string
 }
 
 export interface TransportRequest extends MoveDetails {
@@ -47,6 +54,9 @@ export interface TransportReservation extends MoveDetails {
   offerId: string | null
   status: 'BOOKED' | 'CANCELLED'
   own: boolean
+  amount?: number | null
+  paymentMethod?: 'CASH' | 'STRIPE' | null
+  paymentStatus?: 'CASH_DUE' | 'PAID' | null
 }
 
 export interface TransportActivity {
@@ -91,6 +101,7 @@ export const demoProfilesKey = 'tsh.demo.transport.profiles'
 const STORAGE_KEY = 'tsh.demo.transport.activity'
 const LEGACY_DEMO_REQUEST_IDS = new Set(['r1', 'r2', 'r3', 'r4'])
 const dateFormatter = new Intl.DateTimeFormat('fr-TN', { dateStyle: 'long' })
+const priceFormatter = new Intl.NumberFormat('fr-TN', { maximumFractionDigits: 3 })
 const tunisClock = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Africa/Tunis',
   year: 'numeric', month: '2-digit', day: '2-digit',
@@ -102,6 +113,10 @@ export function formatTransportDate(date: string) {
   return Number.isNaN(localDate.getTime()) ? date : dateFormatter.format(localDate)
 }
 
+export function formatTransportPrice(amount: number) {
+  return `${priceFormatter.format(amount)} DT`
+}
+
 export function addTransportDays(date: string, days: number) {
   const next = new Date(`${date}T00:00:00Z`)
   next.setUTCDate(next.getUTCDate() + days)
@@ -109,11 +124,15 @@ export function addTransportDays(date: string, days: number) {
 }
 
 export function currentTransportDate() {
-  return tunisClock.format().slice(0, 10)
+  return currentTransportDateTime().slice(0, 10)
 }
 
-export function currentTransportClock() {
-  return tunisClock.format().slice(-5)
+export function currentTransportDateTime() {
+  return tunisClock.format().replace(' ', 'T')
+}
+
+export function isUpcomingTransportTime({ date, time }: Pick<MoveDetails, 'date' | 'time'>, now = currentTransportDateTime()) {
+  return time ? `${date}T${time.slice(0, 5)}` > now : date >= now.slice(0, 10)
 }
 
 export function formatTransportTime(time: string) {
@@ -188,8 +207,8 @@ function getDemoBookings(profileId: string, activity: DemoActivity) {
   return activity.reservations.filter((booking) => booking.transporterId === profileId && booking.status === 'BOOKED')
 }
 
-function slotIsUpcoming({ date, time }: TransportSlot) {
-  return /^([01]\d|2[0-3]):00$/.test(time) && `${date} ${time}` > tunisClock.format()
+function slotIsUpcoming(slot: TransportSlot) {
+  return /^([01]\d|2[0-3]):00$/.test(slot.time) && isUpcomingTransportTime(slot)
 }
 
 function slotIsBooked(slot: TransportSlot, bookings: DemoActivity['reservations']) {
@@ -271,7 +290,16 @@ export async function getTransportActivity(account: DemoAccount, signal: AbortSi
     || canViewDemoTransportRequest(request, account.profile, carrierQuotes.some((quote) => quote.requestId === request.id))
   ))
   return {
-    requests: visibleRequests.map((request) => ({ ...request, own: ownRequestIds.has(request.id) })),
+    requests: visibleRequests.map((request) => {
+      const own = ownRequestIds.has(request.id)
+      const canSeeDetails = own || request.transporterId === profileId
+      return {
+        ...request,
+        own,
+        googleMapsUrl: canSeeDetails ? request.googleMapsUrl ?? null : null,
+        furniturePhotos: canSeeDetails ? request.furniturePhotos ?? [] : [],
+      }
+    }),
     quotes: activity.quotes.filter((quote) => ownRequestIds.has(quote.requestId) || quote.transporterId === profileId),
     reservations: activity.reservations
       .filter((reservation) => reservation.studentEmail === account.email || reservation.transporterId === profileId)
@@ -293,6 +321,8 @@ export async function createTransportRequest(input: TransportRequestInput, accou
   if (transporter && input.time) requireDemoSlot(transporter.id, { date: input.date, time: input.time }, activity)
   activity.requests.unshift({
     ...input,
+    googleMapsUrl: input.googleMapsUrl || null,
+    furniturePhotos: input.furniturePhotos ?? [],
     id: crypto.randomUUID(),
     studentName: account.name,
     studentEmail: account.email,
@@ -336,10 +366,16 @@ export async function updateTransportRequest(
     volumeDescription: input.volumeDescription.trim(),
     budget: input.budget ?? null,
     notes: input.notes.trim() || null,
+    googleMapsUrl: (input.googleMapsUrl ?? existing.googleMapsUrl) || null,
+    furniturePhotos: input.furniturePhotos ?? existing.furniturePhotos ?? [],
   }
+  const existingPhotos = existing.furniturePhotos ?? []
   const unchanged = existing.fromCity === update.fromCity && existing.toCity === update.toCity
     && existing.date === update.date && (existing.time ?? null) === update.time && existing.volumeDescription === update.volumeDescription
     && existing.budget === update.budget && (existing.notes?.trim() || null) === update.notes
+    && (existing.googleMapsUrl ?? null) === update.googleMapsUrl
+    && existingPhotos.length === update.furniturePhotos.length
+    && existingPhotos.every((photo, index) => photo === update.furniturePhotos[index])
   if (unchanged) return
 
   if (existing.transporterId && update.time) {
@@ -400,8 +436,13 @@ export async function sendTransportQuote(
   saveDemoActivity(activity)
 }
 
-export async function acceptTransportQuote(offerId: string, time: string, account: DemoAccount) {
-  if (!USE_MOCKS) return post('/reservations', { offerId, time })
+export async function acceptTransportQuote(
+  offerId: string,
+  time: string,
+  account: DemoAccount,
+  details: Pick<MoveDetailsInput, 'googleMapsUrl' | 'furniturePhotos'> = {},
+) {
+  if (!USE_MOCKS) return post('/reservations', { offerId, time, ...details })
   return withDemoScheduleWrite(() => {
     const activity = readDemoActivity()
     const existing = activity.reservations.find((booking) => booking.offerId === offerId && booking.studentEmail === account.email)
@@ -426,15 +467,56 @@ export async function acceptTransportQuote(offerId: string, time: string, accoun
       time,
       volumeDescription,
       notes,
+      googleMapsUrl: (details.googleMapsUrl ?? request.googleMapsUrl) || null,
+      furniturePhotos: details.furniturePhotos ?? request.furniturePhotos ?? [],
       studentEmail,
       studentName,
       status: 'BOOKED',
+      amount: offer.price,
+      paymentMethod: 'CASH',
+      paymentStatus: 'CASH_DUE',
     })
     request.status = 'BOOKED'
     for (const quote of activity.quotes) {
       if (quote.requestId === request.id) quote.status = quote.id === offerId ? 'ACCEPTED' : 'CLOSED'
     }
     saveDemoActivity(activity)
+  })
+}
+
+export async function reserveTransportDirect(input: TransportDirectBookingInput, account: DemoAccount) {
+  if (!USE_MOCKS) {
+    return apiFetch<TransportReservation>('/transports/reservations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  }
+
+  return withDemoScheduleWrite(() => {
+    const activity = readDemoActivity()
+    const profile = Object.values(readDemoProfiles()).find(({ profile }) => profile?.id === input.transporterId)?.profile
+    if (!profile?.active || profile.id === account.profile?.id) {
+      throw new ApiError('Ce transporteur est indisponible pour cette réservation.', {}, 409)
+    }
+    requireDemoSlot(profile.id, input, activity)
+    const booking: DemoRecord<TransportReservation> = {
+      ...input,
+      id: crypto.randomUUID(),
+      transporterName: profile.name,
+      studentName: account.name,
+      studentEmail: account.email,
+      offerId: null,
+      status: 'BOOKED',
+      googleMapsUrl: input.googleMapsUrl || null,
+      furniturePhotos: input.furniturePhotos ?? [],
+      amount: profile.baseRate,
+      paymentMethod: 'CASH',
+      paymentStatus: 'CASH_DUE',
+    }
+    activity.reservations.unshift(booking)
+    saveDemoActivity(activity)
+    return { ...booking, own: true }
   })
 }
 

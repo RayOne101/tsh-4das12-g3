@@ -1,33 +1,70 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Check,
-  Filter,
+  GraduationCap,
+  House,
   RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Truck,
 } from 'lucide-react'
 import { PageHeader, Panel } from '@/components/AppBits'
 import { StatCard } from '@/components/ui'
+import { USE_MOCKS, listAccounts, type Profile } from '@/lib/api'
 import { adminUsers } from '@/lib/data'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
 type Tab = 'utilisateurs' | 'signalements'
+type AccountRole = Profile['role']
+type AccountSummary = Pick<Profile, 'id' | 'nom' | 'email' | 'role' | 'telephone' | 'verifie'>
+
+const roleLabels: Record<AccountRole, string> = {
+  ROLE_USER: 'Étudiant',
+  ROLE_PROPRIETAIRE: 'Propriétaire',
+  ROLE_TRANSPORTEUR: 'Transporteur',
+  ROLE_ADMIN: 'Administrateur',
+}
 
 export function Admin() {
   const { toast } = useToast()
   const [tab, setTab] = useState<Tab>('utilisateurs')
-  const [users] = useState(adminUsers)
+  const [users, setUsers] = useState<readonly AccountSummary[] | null>(USE_MOCKS ? adminUsers : null)
   const [query, setQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState<AccountRole | ''>('')
+  const [refresh, setRefresh] = useState(0)
+  const [loading, setLoading] = useState(!USE_MOCKS)
+  const [loadFailed, setLoadFailed] = useState(false)
 
-  const filteredUsers = useMemo(
-    () =>
-      users.filter((user) =>
-        `${user.name} ${user.email} ${user.role}`.toLowerCase().includes(query.toLowerCase()),
-      ),
-    [users, query],
-  )
+  useEffect(() => {
+    if (USE_MOCKS) return
+    const request = new AbortController()
+    setLoading(true)
+    setLoadFailed(false)
+    listAccounts(request.signal)
+      .then((accounts) => {
+        if (request.signal.aborted) return
+        setUsers(accounts.sort((a, b) => a.nom.localeCompare(b.nom, 'fr')))
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setLoadFailed(true)
+      })
+      .finally(() => {
+        if (!request.signal.aborted) setLoading(false)
+      })
+    return () => request.abort()
+  }, [refresh])
+
+  const filteredUsers = useMemo(() => {
+    const term = query.trim().toLowerCase()
+    return (users ?? []).filter((user) =>
+      (!roleFilter || user.role === roleFilter) &&
+      `${user.nom} ${user.email} ${roleLabels[user.role]}`.toLowerCase().includes(term),
+    )
+  }, [users, query, roleFilter])
+
+  const roleCount = (role: AccountRole) => users ? String(users.filter((user) => user.role === role).length) : '—'
 
   return (
     <>
@@ -35,22 +72,24 @@ export function Admin() {
         eyebrow="Administration"
         title="Gestion des utilisateurs & Sécurité"
         description="Consultation des comptes de la communauté et traitement des signalements."
-        actions={
+        actions={!USE_MOCKS && (
           <button
             type="button"
-            onClick={() => toast('Liste des comptes actualisée', 'success')}
+            onClick={() => setRefresh((current) => current + 1)}
+            disabled={loading}
             className="btn-ghost btn-sm"
           >
-            <RefreshCw className="size-3.5" />
+            <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
             Actualiser
           </button>
-        }
+        )}
       />
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Total comptes" value={String(users.length)} hint="inscrits" icon={<ShieldCheck className="size-4" />} />
-        <StatCard label="Comptes actifs" value={String(users.filter((u) => u.status === 'Actif').length)} hint="opérationnels" icon={<Check className="size-4" />} />
-        <StatCard label="Signalements" value="2" hint="1 prioritaire" icon={<ShieldAlert className="size-4" />} />
+        <StatCard label="Total comptes" value={users ? String(users.length) : '—'} icon={<ShieldCheck className="size-4" />} />
+        <StatCard label="Étudiants" value={roleCount('ROLE_USER')} icon={<GraduationCap className="size-4" />} />
+        <StatCard label="Propriétaires" value={roleCount('ROLE_PROPRIETAIRE')} icon={<House className="size-4" />} />
+        <StatCard label="Transporteurs" value={roleCount('ROLE_TRANSPORTEUR')} icon={<Truck className="size-4" />} />
       </div>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -76,9 +115,6 @@ export function Admin() {
           Session admin · ROLE_ADMIN
         </span>
       </div>
-
-
-
       {tab === 'utilisateurs' && (
         <Panel className="mt-4" padded={false}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/[0.06] px-4 py-3">
@@ -87,38 +123,50 @@ export function Admin() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label="Rechercher un compte"
                 placeholder="Rechercher un compte…"
                 className="h-9 w-full rounded-full bg-cream pl-9 pr-3 text-[11.5px] focus:outline-none"
               />
             </div>
-            <button type="button" className="btn-ghost btn-sm !min-h-8 !px-3 !text-[10.5px]">
-              <Filter className="size-3.5" />
-              Filtrer
-            </button>
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value as AccountRole | '')}
+              aria-label="Filtrer les comptes par rôle"
+              className="h-9 rounded-full border border-ink/10 bg-white px-3 text-[11.5px]"
+            >
+              <option value="">Tous les rôles</option>
+              {Object.entries(roleLabels).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[44rem] text-left">
+          {loadFailed && (
+            <p role="alert" className="border-b border-ink/[0.06] px-4 py-3 text-[11px] text-rust">
+              Impossible de charger les comptes. Utilisez le bouton Actualiser pour réessayer.
+            </p>
+          )}
+          <div className="overflow-x-auto" aria-busy={loading}>
+            <table className="w-full min-w-[32rem] text-left">
               <thead>
                 <tr className="border-b border-ink/[0.06] text-[9px] uppercase tracking-[0.1em] text-ink-soft">
                   <th className="px-4 py-2.5 font-semibold">Utilisateur</th>
                   <th className="px-3 py-2.5 font-semibold">Rôle</th>
-                  <th className="px-3 py-2.5 font-semibold">Vérifié</th>
-                  <th className="px-3 py-2.5 font-semibold">Statut</th>
-                  <th className="px-3 py-2.5 font-semibold">Inscription</th>
-                  <th className="px-4 py-2.5 text-right font-semibold">Annonces</th>
+                  <th className="px-3 py-2.5 font-semibold">Téléphone</th>
+                  <th className="px-4 py-2.5 font-semibold">Vérifié</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink/[0.05]">
                 {filteredUsers.map((user) => (
                   <tr key={user.id} className="text-[11px] transition hover:bg-cream/40">
                     <td className="px-4 py-3">
-                      <p className="font-semibold">{user.name}</p>
+                      <p className="font-semibold">{user.nom}</p>
                       <p className="text-[9.5px] text-ink-soft">{user.email}</p>
                     </td>
-                    <td className="px-3 py-3 text-ink-soft">{user.role}</td>
-                    <td className="px-3 py-3">
-                      {user.verified ? (
+                    <td className="px-3 py-3 text-ink-soft">{roleLabels[user.role]}</td>
+                    <td className="px-3 py-3 text-ink-soft">{user.telephone ?? '—'}</td>
+                    <td className="px-4 py-3">
+                      {user.verifie ? (
                         <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-sage">
                           <Check className="size-3" /> Oui
                         </span>
@@ -126,37 +174,24 @@ export function Admin() {
                         <span className="text-[9.5px] text-ink-soft">Non</span>
                       )}
                     </td>
-                    <td className="px-3 py-3">
-                      <span
-                        className={cn(
-                          'rounded-full px-2 py-0.5 text-[9px] font-semibold',
-                          user.status === 'Actif'
-                            ? 'bg-sage-soft text-sage'
-                            : user.status === 'Suspendu'
-                              ? 'bg-rust-soft text-rust'
-                              : 'bg-clay-soft text-clay-deep',
-                        )}
-                      >
-                        {user.status}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-[10px] text-ink-soft">
-                      {new Date(user.joined).toLocaleDateString('fr-FR')}
-                    </td>
-                    <td className="px-4 py-3 text-right text-[10px] text-ink-soft">{user.listings}</td>
                   </tr>
                 ))}
+                {filteredUsers.length === 0 && !loadFailed && (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-6 text-center text-[11px] text-ink-soft">
+                      {loading ? 'Chargement des comptes…' : 'Aucun compte trouvé.'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
 
-          <div className="flex items-start gap-2 border-t border-ink/[0.06] bg-cream/60 px-4 py-3">
-            <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-clay-deep" />
-            <p className="text-[9.5px] leading-relaxed text-ink-soft">
-              Les comptes proviennent de Keycloak : la console les affiche en lecture seule pour
-              l’instant, les actions de modération seront branchées sur l’API admin plus tard.
+          {USE_MOCKS && (
+            <p className="border-t border-ink/[0.06] bg-cream/60 px-4 py-3 text-[9.5px] text-ink-soft">
+              Comptes de démonstration.
             </p>
-          </div>
+          )}
         </Panel>
       )}
 

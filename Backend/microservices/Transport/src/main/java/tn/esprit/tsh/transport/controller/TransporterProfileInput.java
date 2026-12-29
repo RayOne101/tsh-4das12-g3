@@ -24,4 +24,16 @@ record TransporterProfileInput(
         @NotBlank(message = "Indique tes disponibilités.") @Size(max = 120, message = "120 caractères maximum.") String availability,
         @NotNull(message = "Indique si l’aide est incluse.") Boolean helperIncluded,
         @Size(max = 500, message = "500 caractères maximum.") String description
-) {}
+) {
+    TransporterProfileInput {
+        name = emptyIfBlank(name);
+        city = emptyIfBlank(city);
+        zones = emptyIfBlank(zones);
+        vehicle = emptyIfBlank(vehicle);
+        availability = emptyIfBlank(availability);
+    }
+
+    private static String emptyIfBlank(String value) {
+        return value != null && TransportText.isBlank(value) ? "" : value;
+    }
+}

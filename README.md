@@ -291,6 +291,36 @@ docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml 
 docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env up -d --no-build
 ```
 
+### Données de démonstration pour le transport
+
+Démarrez PostgreSQL, Keycloak, Eureka, Gateway, User et Transport. Depuis la
+racine du projet, lancez le chargement avec
+PowerShell.
+
+```powershell
+.\Backend\seed-demo.ps1
+```
+
+Le script ajoute des comptes de démonstration et publie des exemples de
+transport via les API User et Transport.
+Il peut être relancé sur la même base. Si votre installation utilise un autre
+mot de passe d’administration Keycloak, configurez `KEYCLOAK_ADMIN_PASSWORD`
+dans la session PowerShell.
+
+Les comptes de démonstration ci-dessous utilisent le mot de passe `TshDemo2026!`
+sur l’environnement local.
+
+| Rôle | Comptes |
+|---|---|
+| Étudiants | `etudiant1@demo.tsh.tn` à `etudiant5@demo.tsh.tn` |
+| Propriétaires | `proprietaire1@demo.tsh.tn` à `proprietaire3@demo.tsh.tn` |
+| Transporteurs | `transporteur1@demo.tsh.tn` à `transporteur4@demo.tsh.tn` |
+
+Activez `VITE_USE_MOCKS=false` avec l’URL locale de Keycloak pour retrouver les
+transporteurs sur `/demenagement`. Connectez-vous avec un étudiant ou un
+transporteur pour consulter les demandes, les devis et la réservation d’exemple.
+La console `/admin` affiche les comptes par rôle.
+
 ---
 
 ## 🧪 Tests & Collection Postman

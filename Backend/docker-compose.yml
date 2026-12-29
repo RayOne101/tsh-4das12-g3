@@ -180,6 +180,7 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: tsh-kafka
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      SERVER_SERVLET_CONTEXT_PATH: /kafka-ui
     depends_on:
       - kafka
 
@@ -208,6 +209,8 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.retention.time=7d"
+      - "--web.external-url=/prometheus/"
+      - "--web.route-prefix=/prometheus"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -223,6 +226,8 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000/grafana/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_USERS_DEFAULT_THEME: light
@@ -242,17 +247,22 @@ services:
     image: postgres:16-alpine
     container_name: tsh-services-db-init
     depends_on:
-      postgres-user:
-        condition: service_healthy
+      contract-db-init:
+        condition: service_completed_successfully
     environment:
+      PGHOST: postgres-user
+      PGUSER: ${POSTGRES_USER:-postgres}
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    entrypoint: >
-      /bin/sh -c "
-      for db in tsh_contrats tsh_furniture tsh_transport tsh_logements tsh_coloc; do
-        psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -tc \"SELECT 1 FROM pg_database WHERE datname = '$$db'\" | grep -q 1 ||
-        psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -c \"CREATE DATABASE $$db;\";
-      done;
-      "
+    command:
+      - sh
+      - -ec
+      - |
+        psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT format('CREATE DATABASE %I', db)
+        FROM unnest(ARRAY['tsh_furniture','tsh_transport','tsh_logements','tsh_coloc','tsh_communication','tsh_avis']) AS names(db)
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = db)
+        \gexec
+        SQL
     restart: "no"
 
   # -------------------------------------------------------------
@@ -325,6 +335,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       EUREKA_URL: http://eureka:8761/eureka/
       KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REGISTRATION_CLIENT_SECRET: ${KEYCLOAK_REGISTRATION_CLIENT_SECRET:-}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
@@ -403,6 +414,10 @@ services:
       HOUSING_URL: http://housing:8763
       PROFIL_URL: http://user:8762
       PAYMENT_MODE: ${PAYMENT_MODE:-WEBHOOK}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      KONNECT_API_KEY: ${KONNECT_API_KEY:-}
+      KONNECT_WALLET_ID: ${KONNECT_WALLET_ID:-}
+      KONNECT_WEBHOOK_URL: ${KONNECT_WEBHOOK_URL:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_RETURN_URL: ${STRIPE_RETURN_URL:-http://localhost:5173/app/contrats}
@@ -425,7 +440,6 @@ services:
   # MICROSERVICE MARKETPLACE (Port 8768)
   # -------------------------------------------------------------
   marketplace:
-    profiles: ["docker-local"]
     build:
       context: .
       dockerfile: Dockerfile.service
@@ -526,10 +540,65 @@ services:
       TRANSPORT_DB_URL: jdbc:postgresql://postgres-user:5432/tsh_transport
       TRANSPORT_DB_USER: ${POSTGRES_USER:-postgres}
       TRANSPORT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      TRANSPORT_EVENTS_TOPIC: ${TRANSPORT_EVENTS_TOPIC:-transport-events}
       EUREKA_URL: http://eureka:8761/eureka/
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+
+  communication:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Communication
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      eureka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+      kafka:
+        condition: service_started
+    ports:
+      - "8766:8766"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      EUREKA_URL: http://eureka:8761/eureka/
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_communication
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+  review:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Review
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      eureka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8767:8767"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      EUREKA_URL: http://eureka:8761/eureka/
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_avis
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
 
 volumes:
   postgres_user_data:

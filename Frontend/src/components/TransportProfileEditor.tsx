@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Coins,
   FileText,
   MapPin,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { TransportPanel, TransportPanelBody } from '@/components/TransportPanel'
 import type { TransportProfileInput } from '@/lib/api'
+import { transportLocations } from '@/lib/transportLocations'
 import { cn } from '@/lib/utils'
 
 export type TransportProfileForm = Omit<TransportProfileInput, 'capacity' | 'baseRate'> & {
@@ -28,7 +30,6 @@ interface TransportProfileEditorProps {
   error: string
   status: 'new' | 'active' | 'inactive'
   busy: boolean
-  cities: string[]
   onChange: (changes: Partial<TransportProfileForm>) => void
   onSave: (requestConfirmation?: () => void) => void
   onCancel: () => void
@@ -36,6 +37,15 @@ interface TransportProfileEditorProps {
 }
 
 const secondaryButton = 'inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-ink/15 bg-white px-3 text-xs font-semibold text-ink transition hover:bg-cream disabled:opacity-45 sm:min-h-10 sm:px-4'
+const transportCities = transportLocations.flatMap(({ cities }) => cities)
+
+function locationSearchKey(value: string) {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLocaleLowerCase('fr')
+}
+
+function splitZones(value: string) {
+  return value.split(',').map((zone) => zone.trim()).filter(Boolean)
+}
 
 function ProfileSection({ icon: Icon, title, children }: {
   icon: LucideIcon
@@ -58,15 +68,26 @@ function ProfileSection({ icon: Icon, title, children }: {
 }
 
 export function TransportProfileEditor({
-  form, errors, error, status, busy, cities, onChange, onSave, onCancel, onDeactivate,
+  form, errors, error, status, busy, onChange, onSave, onCancel, onDeactivate,
 }: TransportProfileEditorProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const fields = useRef<HTMLDivElement>(null)
   const confirmation = useRef<HTMLDialogElement>(null)
   const cancelConfirmation = useRef<HTMLButtonElement>(null)
+  const zonesButton = useRef<HTMLButtonElement>(null)
+  const savedLocation = useRef({ city: form.city, zones: form.zones })
   const [confirmationAttempted, setConfirmationAttempted] = useState(false)
+  const [zonesOpen, setZonesOpen] = useState(false)
+  const [zoneSearch, setZoneSearch] = useState('')
   const isReactivation = status === 'inactive'
   const ConfirmationIcon = isReactivation ? CheckCircle2 : TriangleAlert
+  const exactCity = transportCities.find(({ name }) => name === form.city)
+  const city = exactCity ?? transportCities.find(({ name }) => locationSearchKey(name) === locationSearchKey(form.city))
+  const selectedZones = Array.from(new Set(splitZones(form.zones)))
+  const savedZones = savedLocation.current.city === form.city ? splitZones(savedLocation.current.zones) : []
+  const zoneOptions = Array.from(new Set([...(city?.zones ?? []), ...savedZones, ...selectedZones]))
+  const zoneQuery = locationSearchKey(zoneSearch)
+  const visibleZones = zoneOptions.filter((zone) => locationSearchKey(zone).includes(zoneQuery))
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
@@ -108,7 +129,16 @@ export function TransportProfileEditor({
     }
   }
 
-  function textInput(field: Exclude<keyof TransportProfileForm, 'description' | 'helperIncluded'>, label: string, Icon: LucideIcon, options: {
+  function requiredLabel(field: keyof TransportProfileForm, label: string, Icon: LucideIcon) {
+    return (
+      <label htmlFor={`offer-${field}`} className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-ink">
+        <Icon className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
+        {label} <span className="text-red-700" aria-hidden="true">*</span>
+      </label>
+    )
+  }
+
+  function textInput(field: Exclude<keyof TransportProfileForm, 'city' | 'zones' | 'description' | 'helperIncluded'>, label: string, Icon: LucideIcon, options: {
     placeholder?: string
     type?: 'text' | 'tel'
     inputMode?: 'decimal'
@@ -117,10 +147,7 @@ export function TransportProfileEditor({
   } = {}) {
     return (
       <div className="min-w-0">
-        <label htmlFor={`offer-${field}`} className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-ink">
-          <Icon className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
-          {label} <span className="text-red-700" aria-hidden="true">*</span>
-        </label>
+        {requiredLabel(field, label, Icon)}
         <input
           {...fieldAttributes(field)}
           {...options}
@@ -165,11 +192,101 @@ export function TransportProfileEditor({
             <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-x-5">
               {textInput('name', 'Nom complet', User, { autoComplete: 'name', placeholder: 'Ex. Mohamed Trabelsi' })}
               {textInput('phone', 'Numéro de téléphone', Phone, { autoComplete: 'tel', type: 'tel', placeholder: '+216 22 123 456' })}
-              {textInput('city', 'Ville principale', MapPin, { list: 'transport-profile-cities' })}
-              {textInput('zones', 'Zones desservies', MapPin, { placeholder: 'Ex. Grand Tunis' })}
-              <datalist id="transport-profile-cities">
-                {cities.map((city) => <option key={city} value={city} />)}
-              </datalist>
+              <div className="min-w-0">
+                {requiredLabel('city', 'Ville principale', MapPin)}
+                <select
+                  {...fieldAttributes('city')}
+                  value={form.city}
+                  required
+                  onChange={(event) => {
+                    setZonesOpen(false)
+                    setZoneSearch('')
+                    onChange({ city: event.target.value, zones: '' })
+                  }}
+                >
+                  <option value="" disabled>Choisir une ville</option>
+                  {form.city && !exactCity && <option value={form.city}>{form.city} (ville enregistrée)</option>}
+                  {transportLocations.map(({ governorate, cities }) => (
+                    <optgroup key={governorate} label={governorate}>
+                      {cities.map(({ name }) => <option key={name} value={name}>{name}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+                {fieldError('city')}
+              </div>
+              <div
+                className="min-w-0"
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && zonesOpen) {
+                    event.preventDefault()
+                    setZonesOpen(false)
+                    zonesButton.current?.focus()
+                  }
+                }}
+              >
+                {requiredLabel('zones', 'Zones desservies', MapPin)}
+                <button
+                  {...fieldAttributes('zones')}
+                  ref={zonesButton}
+                  type="button"
+                  disabled={busy || !form.city}
+                  aria-expanded={zonesOpen}
+                  aria-controls="transport-profile-zones"
+                  className={cn(fieldAttributes('zones').className, 'flex items-center justify-between gap-2 text-left disabled:opacity-60')}
+                  onClick={() => setZonesOpen(!zonesOpen)}
+                >
+                  {selectedZones.length > 0
+                    ? `${selectedZones.length} ${selectedZones.length === 1 ? 'zone sélectionnée' : 'zones sélectionnées'}`
+                    : form.city ? 'Choisir les zones' : 'Choisis d’abord une ville'}
+                  <ChevronDown className={cn('size-4 shrink-0 transition-transform', zonesOpen && 'rotate-180')} aria-hidden="true" />
+                </button>
+                <div id="transport-profile-zones" hidden={!zonesOpen} className="mt-2 rounded-lg border border-ink/15 bg-white p-2">
+                  <input
+                    type="search"
+                    value={zoneSearch}
+                    disabled={busy}
+                    onChange={(event) => setZoneSearch(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') event.preventDefault()
+                    }}
+                    placeholder="Rechercher une zone"
+                    aria-label="Rechercher une zone"
+                    className="mb-1.5 w-full rounded-md border border-ink/15 px-2.5 py-1.5 text-sm outline-none focus:border-clay focus:ring-1 focus:ring-clay"
+                  />
+                  <div className="max-h-40 overflow-y-auto">
+                    {visibleZones.map((zone) => (
+                      <label key={zone} className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm hover:bg-cream">
+                        <input
+                          type="checkbox"
+                          checked={selectedZones.includes(zone)}
+                          disabled={busy}
+                          className="size-4 shrink-0 accent-clay-deep"
+                          onChange={(event) => {
+                            const zones = event.target.checked
+                              ? [...selectedZones, zone]
+                              : selectedZones.filter((selected) => selected !== zone)
+                            onChange({ zones: zones.join(', ') })
+                          }}
+                        />
+                        {zone}
+                      </label>
+                    ))}
+                    {visibleZones.length === 0 && (
+                      <p className="px-2.5 py-1.5 text-sm text-ink-soft">Aucune zone trouvée.</p>
+                    )}
+                  </div>
+                  <a
+                    href="https://www.openstreetmap.org/copyright"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1.5 inline-block px-2.5 text-[11px] text-ink-soft underline"
+                  >
+                    © OpenStreetMap
+                  </a>
+                </div>
+                {selectedZones.length > 0 && <p className="mt-1.5 text-xs text-ink-soft">{selectedZones.join(', ')}</p>}
+                {fieldError('zones')}
+              </div>
             </div>
           </ProfileSection>
 

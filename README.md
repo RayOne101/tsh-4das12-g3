@@ -260,16 +260,16 @@ mvn test
 
 ---
 
-## 🔑 Comptes de Test
+## 🔑 Comptes et configuration de démonstration
 
-Les comptes de démonstration suivants sont pré-chargés dans le Realm Keycloak `tsh` :
+Aucun compte étudiant ou administrateur pré-configuré n'est importé dans le realm.
+Créez un compte étudiant via `/bienvenue`, puis attribuez le rôle `ROLE_ADMIN` depuis
+la console Keycloak à un compte administrateur dédié. Utilisez des mots de passe locaux
+uniquement dans les fichiers `.env` ignorés par Git; ne partagez pas de comptes de production.
 
-| Rôle | Adresse E-mail | Mot de passe | Espace accessible |
-|---|---|---|---|
-| 🎓 **Étudiant** | `etudiant@tsh.tn` | `etudiant123` | `/connexion` → Espace étudiant & profil |
-| 🛡️ **Administrateur** | `admin@tsh.tn` | `admin123` | `/admin/connexion` → Console de modération |
-| 📦 **MinIO Console** | `minioadmin` | `minioadmin` | `http://localhost:9001` → Buckets S3 |
-| 🔐 **Keycloak Admin** | `admin` | `admin` | `http://localhost:8085` → Gestion Realm `tsh` |
+Pour un déploiement derrière le tunnel HTTPS, définissez `KEYCLOAK_PUBLIC_URL` sur
+l'origine publique du site (sans chemin ni slash final). Le workflow CD accepte aussi
+cette valeur comme variable GitHub `KEYCLOAK_PUBLIC_URL` ou comme entrée du lancement manuel.
 
 ---
 

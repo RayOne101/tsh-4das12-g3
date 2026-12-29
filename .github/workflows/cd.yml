@@ -11,6 +11,10 @@ on:
         description: "Docker image tag to deploy from GHCR (e.g. latest or v1.0.0)"
         required: false
         default: "latest"
+      keycloak_public_url:
+        description: "Public HTTPS origin used by Keycloak and backend JWT validation"
+        required: false
+        default: ""
 
 jobs:
   deploy:
@@ -18,7 +22,21 @@ jobs:
     runs-on: self-hosted
     env:
       IMAGE_TAG: ${{ github.event.inputs.image_tag || 'latest' }}
+      KEYCLOAK_PUBLIC_URL: ${{ github.event.inputs.keycloak_public_url || vars.KEYCLOAK_PUBLIC_URL || 'https://thing-lindsay-commissioners-pharmacies.trycloudflare.com' }}
     steps:
+      - name: Validate public Keycloak origin
+        run: |
+          KEYCLOAK_PUBLIC_URL="${KEYCLOAK_PUBLIC_URL%/}"
+          case "$KEYCLOAK_PUBLIC_URL" in
+            https://*) ;;
+            *) echo "::error::KEYCLOAK_PUBLIC_URL must be an HTTPS origin"; exit 1 ;;
+          esac
+          KEYCLOAK_HOST="${KEYCLOAK_PUBLIC_URL#https://}"
+          case "$KEYCLOAK_HOST" in
+            ""|*/*|*'?'*|*'#'*|*@*) echo "::error::KEYCLOAK_PUBLIC_URL must contain only an origin"; exit 1 ;;
+          esac
+          echo "KEYCLOAK_PUBLIC_URL=$KEYCLOAK_PUBLIC_URL" >> "$GITHUB_ENV"
+
       - name: Pull pre-built GHCR images & deploy on Ubuntu Server
         run: |
           cd ~/tsh-4das12-g3

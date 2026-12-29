@@ -2,7 +2,7 @@
   "info": {
     "name": "TSH — Trusted Student Housing API",
     "_postman_id": "tsh-api-collection-v1",
-    "description": "Collection complète des requêtes API pour la plateforme TSH (Architecture Microservices).\nComprend l'authentification Keycloak (OIDC), le routage API Gateway, la gestion des profils (User service), le stockage MinIO, Actuator et la sécurité RBAC.",
+    "description": "Collection complète des requêtes API pour la plateforme TSH (Architecture Microservices).\nComprend l'authentification Keycloak (OIDC), le routage API Gateway, la gestion des profils (User service), le stockage MinIO, Actuator et la sécurité RBAC. Configurez les variables studentEmail, studentPassword, adminEmail et adminPassword avec des comptes de test dédiés; aucun mot de passe n'est fourni dans la collection.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -14,6 +14,26 @@
     {
       "key": "keycloakUrl",
       "value": "http://localhost:8085",
+      "type": "string"
+    },
+    {
+      "key": "studentEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "studentPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminPassword",
+      "value": "",
       "type": "string"
     },
     {
@@ -74,8 +94,8 @@
               "urlencoded": [
                 { "key": "grant_type", "value": "password", "type": "text" },
                 { "key": "client_id", "value": "tsh-cli", "type": "text" },
-                { "key": "username", "value": "etudiant@tsh.tn", "type": "text" },
-                { "key": "password", "value": "etudiant123", "type": "text" }
+                { "key": "username", "value": "{{studentEmail}}", "type": "text" },
+                { "key": "password", "value": "{{studentPassword}}", "type": "text" }
               ]
             },
             "url": {
@@ -119,8 +139,8 @@
               "urlencoded": [
                 { "key": "grant_type", "value": "password", "type": "text" },
                 { "key": "client_id", "value": "tsh-cli", "type": "text" },
-                { "key": "username", "value": "admin@tsh.tn", "type": "text" },
-                { "key": "password", "value": "admin123", "type": "text" }
+                { "key": "username", "value": "{{adminEmail}}", "type": "text" },
+                { "key": "password", "value": "{{adminPassword}}", "type": "text" }
               ]
             },
             "url": {

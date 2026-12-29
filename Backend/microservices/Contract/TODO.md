@@ -60,7 +60,7 @@ $env:VITE_API_URL = "/api"
 npm.cmd --prefix Frontend run dev
 ```
 
-Publier et approuver une annonce disponible dans Housing. Dans [Logements](http://localhost:5173/logements), choisir une annonce publiée puis « Préparer le bail ». On peut aussi la sélectionner dans « Nouveau bail ». Le propriétaire peut copier un lien à transmettre au locataire. Le locataire se connecte, indique les dates puis envoie sa demande. Dans « Contrats », le propriétaire sélectionne « Approuver et générer le PDF ». Cette action active les paiements. Les deux parties peuvent télécharger le bail pour le signer sur papier.
+Publier un logement disponible dès aujourd’hui, puis l’approuver avec un compte administrateur dans `/admin`, onglet « Logements à vérifier ». Dans [Logements](http://localhost:5173/logements), choisir une annonce publiée puis « Préparer le bail ». On peut aussi la sélectionner dans « Nouveau bail ». Le propriétaire peut copier un lien à transmettre au locataire. Le locataire se connecte, indique les dates puis envoie sa demande. Dans « Contrats », le propriétaire sélectionne « Approuver et générer le PDF ». Cette action active les paiements. Les deux parties peuvent télécharger le bail pour le signer sur papier.
 
 Le serveur lit le profil de chaque participant via GET /api/utilisateurs/me avec son propre jeton lors de sa demande ou de son approbation. Le nom et le téléphone disponibles sont copiés dans le bail. Si User est indisponible, le nom du jeton sert de repli. Les champs manquants, dont la pièce d’identité et l’adresse personnelle, sont modifiables dans le document.
 

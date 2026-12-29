@@ -10,7 +10,12 @@
  *  - `tsh-admin-web` : console d'administration.
  */
 
-const KEYCLOAK_URL = (import.meta.env.VITE_KEYCLOAK_URL ?? '').replace(/\/$/, '')
+const rawKeycloakUrl = (import.meta.env.VITE_KEYCLOAK_URL ?? '').trim()
+const KEYCLOAK_URL = (
+  rawKeycloakUrl === 'auto' && typeof window !== 'undefined'
+    ? window.location.origin
+    : rawKeycloakUrl
+).replace(/\/$/, '')
 const REALM = import.meta.env.VITE_KEYCLOAK_REALM ?? 'tsh'
 
 export const AUTH_ENABLED = Boolean(KEYCLOAK_URL)

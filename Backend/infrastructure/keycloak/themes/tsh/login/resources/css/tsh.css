@@ -86,6 +86,9 @@
 }
 
 .pf-v5-c-form-control {
+  --pf-v5-c-form-control--Color: #22221f;
+  --pf-v5-c-form-control--BackgroundColor: #fff;
+  --pf-v5-c-form-control--m-placeholder--Color: #6d6962;
   min-height: 3rem;
   border: 1px solid #ddd8cf;
   border-radius: 0.9rem;
@@ -150,6 +153,25 @@
 
 .pf-v5-c-alert {
   border-radius: 1rem;
+  background: #f3f0e9;
+  color: #22221f;
+}
+
+.pf-v5-c-alert.pf-m-success {
+  border-color: #356b49;
+  background: #edf3ed;
+  color: #356b49;
+}
+
+.pf-v5-c-alert.pf-m-success .pf-v5-c-alert__title,
+.pf-v5-c-alert.pf-m-success .pf-v5-c-alert__icon {
+  color: #356b49;
+}
+
+.pf-v5-c-alert.pf-m-danger {
+  border-color: #b8672d;
+  background: #fbefeb;
+  color: #8b4425;
 }
 
 @media (max-width: 480px) {

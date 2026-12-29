@@ -38,16 +38,6 @@ public class GatewayApplication {
                         .path("/api/contrats/**", "/api/contracts/**", "/api/paiements/**")
                         .uri("lb://CONTRACT"))
 
-                // Microservice Communication (Messagerie instantanee, notifications)
-                .route("communication-service", r -> r
-                        .path("/api/messages/**", "/ws/**")
-                        .uri("lb://COMMUNICATION"))
-
-                // Microservice Review (Avis, notes, reclamations)
-                .route("review-service", r -> r
-                        .path("/api/avis/**")
-                        .uri("lb://REVIEW"))
-
                 // Microservice Marketplace (Meubles d'occasion)
                 .route("marketplace-service", r -> r
                         .path("/api/meubles/**")
@@ -63,8 +53,6 @@ public class GatewayApplication {
                 .route("housing-docs", r -> r.path("/v3/api-docs/housing").filters(f -> f.setPath("/v3/api-docs")).uri("lb://HOUSING"))
                 .route("colocation-docs", r -> r.path("/v3/api-docs/colocation").filters(f -> f.setPath("/v3/api-docs")).uri("lb://COLOCATION"))
                 .route("contract-docs", r -> r.path("/v3/api-docs/contract").filters(f -> f.setPath("/v3/api-docs")).uri("lb://CONTRACT"))
-                .route("communication-docs", r -> r.path("/v3/api-docs/communication").filters(f -> f.setPath("/v3/api-docs")).uri("lb://COMMUNICATION"))
-                .route("review-docs", r -> r.path("/v3/api-docs/review").filters(f -> f.setPath("/v3/api-docs")).uri("lb://REVIEW"))
                 .route("marketplace-docs", r -> r.path("/v3/api-docs/marketplace").filters(f -> f.setPath("/v3/api-docs")).uri("lb://MARKETPLACE"))
                 .route("transport-docs", r -> r.path("/v3/api-docs/transport").filters(f -> f.setPath("/v3/api-docs")).uri("lb://TRANSPORT"))
 

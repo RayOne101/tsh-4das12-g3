@@ -433,6 +433,73 @@ services:
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
 
+  # -------------------------------------------------------------
+  # MICROSERVICE COLOCATION (Port 8764)
+  # -------------------------------------------------------------
+  colocation:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Colocation
+    container_name: tsh-colocation-service
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      eureka:
+        condition: service_started
+      kafka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8764:8764"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      COLOCATION_PORT: 8764
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/tsh_coloc
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      EUREKA_URL: http://eureka:8761/eureka/
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8085/realms/tsh}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+  # -------------------------------------------------------------
+  # MICROSERVICE TRANSPORT (Port 8769)
+  # -------------------------------------------------------------
+  transport:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_DIR: microservices/Transport
+    container_name: tsh-transport-service
+    restart: unless-stopped
+    depends_on:
+      services-db-init:
+        condition: service_completed_successfully
+      eureka:
+        condition: service_started
+      kafka:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    ports:
+      - "8769:8769"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms64m"
+      TRANSPORT_PORT: 8769
+      TRANSPORT_DB_URL: jdbc:postgresql://postgres-user:5432/tsh_transport
+      TRANSPORT_DB_USER: ${POSTGRES_USER:-postgres}
+      TRANSPORT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      EUREKA_URL: http://eureka:8761/eureka/
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8085/realms/tsh}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+
 volumes:
   postgres_user_data:
   minio_data:

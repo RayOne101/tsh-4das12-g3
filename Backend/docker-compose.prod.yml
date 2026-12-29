@@ -17,8 +17,14 @@ services:
   housing:
     image: ghcr.io/rayone101/tsh-housing:${IMAGE_TAG:-latest}
 
+  colocation:
+    image: ghcr.io/rayone101/tsh-colocation:${IMAGE_TAG:-latest}
+
   contract:
     image: ghcr.io/rayone101/tsh-contract:${IMAGE_TAG:-latest}
 
   marketplace:
     image: ghcr.io/rayone101/tsh-marketplace:${IMAGE_TAG:-latest}
+
+  transport:
+    image: ghcr.io/rayone101/tsh-transport:${IMAGE_TAG:-latest}

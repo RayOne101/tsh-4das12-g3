@@ -30,10 +30,14 @@ jobs:
             service_dir: microservices/User
           - name: housing
             service_dir: microservices/Housing
+          - name: colocation
+            service_dir: microservices/Colocation
           - name: contract
             service_dir: microservices/Contract
           - name: marketplace
             service_dir: microservices/Marketplace
+          - name: transport
+            service_dir: microservices/Transport
 
     steps:
       - uses: actions/checkout@v4

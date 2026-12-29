@@ -18,6 +18,8 @@ import {
   Users,
 } from 'lucide-react'
 import { listings, furniture, TND, type ListingStatus } from '@/lib/data'
+import { USE_MOCKS } from '@/lib/api'
+import { MesLogements } from '@/components/LogementsBail'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -109,6 +111,10 @@ const seedByCategory: Record<InlineCategory, MyItem[]> = {
 }
 
 export function MyListingsInline({ category }: { category: InlineCategory }) {
+  return category === 'logements' && !USE_MOCKS ? <MesLogements /> : <DemoListingsInline category={category} />
+}
+
+function DemoListingsInline({ category }: { category: InlineCategory }) {
   const { toast } = useToast()
   const [items, setItems] = useState<MyItem[]>(seedByCategory[category])
 

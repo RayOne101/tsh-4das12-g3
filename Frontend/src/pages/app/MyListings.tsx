@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { MesLogements } from '@/components/LogementsBail'
+import { USE_MOCKS } from '@/lib/api'
 import {
   ArrowUpRight,
   Building2,
@@ -118,7 +120,9 @@ const statusMeta: Record<ListingStatus, { label: string; className: string }> = 
 export function MyListings() {
   const { toast } = useToast()
 
-  const [items, setItems] = useState<UnifiedMyItem[]>(initialItems)
+  const [items, setItems] = useState<UnifiedMyItem[]>(() =>
+    USE_MOCKS ? initialItems : initialItems.filter(item => item.category !== 'logements'),
+  )
   const [selectedCategory, setSelectedCategory] = useState<UnifiedCategory>('toutes')
   const [statusTab, setStatusTab] = useState<'toutes' | ListingStatus>('toutes')
 
@@ -238,7 +242,12 @@ export function MyListings() {
       </div>
 
       {/* Items list */}
-      <Panel className="mt-4" padded={false}>
+      {!USE_MOCKS && (selectedCategory === 'toutes' || selectedCategory === 'logements') && (
+        <div className="mt-4">
+          <MesLogements statut={statusTab === 'publiee' ? 'APPROVED' : statusTab === 'suspendue' ? 'REMOVED' : undefined} />
+        </div>
+      )}
+      {(USE_MOCKS || selectedCategory !== 'logements') && <Panel className="mt-4" padded={false}>
         {filtered.length === 0 ? (
           <div className="p-8">
             <EmptyState
@@ -347,7 +356,7 @@ export function MyListings() {
             ))}
           </div>
         )}
-      </Panel>
+      </Panel>}
     </>
   )
 }

@@ -248,7 +248,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
     entrypoint: >
       /bin/sh -c "
-      for db in tsh_contrats tsh_furniture tsh_transport tsh_logements tsh_coloc; do
+      for db in tsh_contrats tsh_furniture tsh_transport tsh_logements tsh_coloc tsh_communication; do
         psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -tc \"SELECT 1 FROM pg_database WHERE datname = '$$db'\" | grep -q 1 ||
         psql -h postgres-user -p 5432 -U ${POSTGRES_USER:-postgres} -c \"CREATE DATABASE $$db;\";
       done;
@@ -526,6 +526,8 @@ services:
       TRANSPORT_DB_URL: jdbc:postgresql://postgres-user:5432/tsh_transport
       TRANSPORT_DB_USER: ${POSTGRES_USER:-postgres}
       TRANSPORT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      TRANSPORT_EVENTS_TOPIC: ${TRANSPORT_EVENTS_TOPIC:-transport-events}
       EUREKA_URL: http://eureka:8761/eureka/
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs

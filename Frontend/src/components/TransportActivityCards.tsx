@@ -1,8 +1,12 @@
-import { ArrowRight, CalendarDays, MessageSquare, Pencil, X } from 'lucide-react'
+import { ArrowRight, CalendarDays, ChevronDown, MessageSquare, Pencil, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { TransportMoveAttachments } from '@/components/TransportMoveAttachments'
+import { TransportPaymentBadge } from '@/components/TransportPaymentBadge'
+import { USE_MOCKS } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
 import { TND } from '@/lib/data'
 import { transportContactPath } from '@/lib/transportChat'
-import { formatTransportDate, formatTransportTime, isUpcomingMove, type MoveDetails, type TransportActivity, type TransportQuote, type TransportRequest, type TransportReservation } from '@/lib/transportRequests'
+import { currentTransportDateTime, formatTransportDate, formatTransportTime, isUpcomingMove, isUpcomingTransportTime, type MoveDetails, type TransportActivity, type TransportQuote, type TransportRequest, type TransportReservation } from '@/lib/transportRequests'
 import { cn } from '@/lib/utils'
 
 export function TransportContactLink({ kind, id, name, className }: {
@@ -11,6 +15,9 @@ export function TransportContactLink({ kind, id, name, className }: {
   name: string
   className?: string
 }) {
+  const { authEnabled } = useAuth()
+  if (USE_MOCKS || !authEnabled) return null
+
   return (
     <Link to={transportContactPath(kind, id)} aria-label={`Contacter ${name}`} className={cn('btn-ghost btn-sm', className)}>
       <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
@@ -38,6 +45,7 @@ function MoveRoute({ move }: { move: MoveDetails }) {
         <p>{move.volumeDescription}</p>
         {move.notes && <p>{move.notes}</p>}
       </div>
+      <TransportMoveAttachments move={move} />
     </>
   )
 }
@@ -52,9 +60,10 @@ const quoteStatus = {
   CLOSED: 'Clos',
 }
 
-export function TransportRequestCards({ requests, quotes, canSendQuote, canReserve, canContactStudent, onQuote, onReserve, onEdit, onDelete }: {
+export function TransportRequestCards({ requests, quotes, highlightedId, canSendQuote, canReserve, canContactStudent, onQuote, onReserve, onEdit, onDelete }: {
   requests: TransportActivity['requests']
   quotes: TransportQuote[]
+  highlightedId?: string | null
   canSendQuote: boolean
   canReserve: boolean
   canContactStudent: boolean
@@ -73,8 +82,10 @@ export function TransportRequestCards({ requests, quotes, canSendQuote, canReser
         const canDeleteRequest = Boolean(onDelete && canReserve && request.own && request.status === 'OPEN')
         const canContact = request.own ? canReserve && Boolean(request.transporterId) : canContactStudent
         const canQuote = canSendQuote && !request.own && canReceiveQuotes && !pendingQuote
+        const highlighted = request.id === highlightedId
         return (
-          <article key={request.id} className={cardClass}>
+          <article key={request.id} id={`transport-request-${request.id}`} tabIndex={highlighted ? -1 : undefined}
+            className={cn(cardClass, highlighted && 'ring-2 ring-clay')}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="break-words text-sm font-semibold">
@@ -169,17 +180,79 @@ export function TransportRequestCards({ requests, quotes, canSendQuote, canReser
   )
 }
 
-export function TransportReservationCards({ reservations, onCancel }: {
+export function TransportReservationCards({
+  reservations,
+  highlightedId,
+  timeFilter = 'all',
+  expandHistory = false,
+  onCancel,
+}: {
   reservations: TransportReservation[]
+  highlightedId?: string | null
+  timeFilter?: 'all' | 'upcoming' | 'past'
+  expandHistory?: boolean
   onCancel: (reservation: TransportReservation) => void
+}) {
+  if (reservations.length === 0) return null
+
+  const now = currentTransportDateTime()
+  const upcoming: TransportReservation[] = []
+  const history: TransportReservation[] = []
+  for (const reservation of reservations) {
+    if (isUpcomingTransportTime(reservation, now)) upcoming.push(reservation)
+    else history.push(reservation)
+  }
+
+  if (timeFilter === 'past') {
+    return (
+      <div className="space-y-3">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
+          Réservations passées ({history.length})
+        </p>
+        <ReservationList reservations={history.length > 0 ? history : reservations} highlightedId={highlightedId} />
+      </div>
+    )
+  }
+
+  if (timeFilter === 'upcoming') {
+    return <ReservationList reservations={upcoming.length > 0 ? upcoming : reservations} highlightedId={highlightedId} onCancel={onCancel} />
+  }
+
+  return (
+    <div className="space-y-4">
+      {upcoming.length > 0 ? (
+        <ReservationList reservations={upcoming} highlightedId={highlightedId} onCancel={onCancel} />
+      ) : (
+        <p className="text-sm text-ink-soft">Aucune réservation à venir.</p>
+      )}
+      {history.length > 0 && (
+        <details open={expandHistory || history.some(({ id }) => id === highlightedId) || undefined}
+          className="group rounded-2xl border border-ink/8 bg-cream/40 p-4">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+            Historique des réservations ({history.length})
+            <ChevronDown className="size-4 text-ink-soft transition group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="mt-4"><ReservationList reservations={history} highlightedId={highlightedId} /></div>
+        </details>
+      )}
+    </div>
+  )
+}
+
+function ReservationList({ reservations, highlightedId, onCancel }: {
+  reservations: TransportReservation[]
+  highlightedId?: string | null
+  onCancel?: (reservation: TransportReservation) => void
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {reservations.map((reservation) => {
         const name = reservation.own ? reservation.transporterName : reservation.studentName
         const isBooked = reservation.status === 'BOOKED'
+        const highlighted = reservation.id === highlightedId
         return (
-          <article key={reservation.id} className={cardClass}>
+          <article key={reservation.id} id={`transport-reservation-${reservation.id}`} tabIndex={highlighted ? -1 : undefined}
+            className={cn(cardClass, highlighted && 'ring-2 ring-clay')}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="break-words text-sm font-semibold">{name}</h3>
@@ -187,7 +260,7 @@ export function TransportReservationCards({ reservations, onCancel }: {
                   {isBooked ? 'Transport réservé' : 'Réservation annulée'}
                 </p>
               </div>
-              {isBooked && (
+              {isBooked && reservation.paymentStatus !== 'PAID' && onCancel && (
                 <button
                   id={`transport-cancel-reservation-trigger-${reservation.id}`}
                   type="button"
@@ -200,6 +273,7 @@ export function TransportReservationCards({ reservations, onCancel }: {
                 </button>
               )}
             </div>
+            <div className="mt-2 empty:hidden"><TransportPaymentBadge booking={reservation} /></div>
             <MoveRoute move={reservation} />
             <TransportContactLink kind="reservation" id={reservation.id} name={name} className="mt-4 w-full" />
           </article>

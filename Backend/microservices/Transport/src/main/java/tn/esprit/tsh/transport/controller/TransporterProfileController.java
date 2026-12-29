@@ -1,6 +1,10 @@
 package tn.esprit.tsh.transport.controller;
 
+import static tn.esprit.tsh.transport.controller.TransportText.stripWhitespace;
+
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,14 +43,20 @@ class TransporterProfileController {
     }
 
     @GetMapping("/profils")
+    @SecurityRequirements
     List<TransporterProfiles.Profile> search(
             @RequestParam(defaultValue = "") String city,
             @RequestParam(defaultValue = "") String vehicle,
-            @RequestParam(defaultValue = "false") boolean helperIncluded) {
-        return profiles.search(city.strip(), vehicle.strip(), helperIncluded);
+            @RequestParam(defaultValue = "false") boolean helperIncluded,
+            @RequestParam(defaultValue = "0") BigDecimal maxRate,
+            @RequestParam(defaultValue = "0") BigDecimal minCapacity) {
+        return profiles.search(stripWhitespace(city), stripWhitespace(vehicle), helperIncluded,
+                maxRate.signum() > 0 ? maxRate : BigDecimal.ZERO,
+                minCapacity.signum() > 0 ? minCapacity : BigDecimal.ZERO);
     }
 
     @GetMapping("/profils/{id}")
+    @SecurityRequirements
     TransporterProfiles.Profile read(@PathVariable UUID id) {
         return profiles.findActive(id).orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.NOT_FOUND, "Ce profil transporteur est indisponible."));

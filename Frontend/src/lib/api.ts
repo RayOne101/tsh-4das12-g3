@@ -242,6 +242,10 @@ export function getProfile() {
   return apiFetch<Profile>('/utilisateurs/me')
 }
 
+export function listAccounts(signal: AbortSignal) {
+  return apiFetch<Profile[]>('/utilisateurs', { signal })
+}
+
 export interface ProfileUpdate {
   nom: string
   email: string

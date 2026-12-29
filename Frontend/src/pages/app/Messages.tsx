@@ -14,16 +14,18 @@ import {
   Truck,
 } from 'lucide-react'
 import { PageHeader } from '@/components/AppBits'
-import { ApiError } from '@/lib/api'
-import { useAuth, type Session } from '@/lib/auth'
+import { ApiError, USE_MOCKS } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
 import { conversations as seed, type Conversation } from '@/lib/data'
 import { useToast } from '@/lib/toast'
 import {
   getTransportMessages,
   listTransportConversations,
+  markTransportMessagesRead,
   maxTransportMessageLength,
   openTransportConversation,
   sendTransportMessage,
+  transportMessageReadEvent,
   type TransportChatMessage,
   type TransportChatSummary,
   type TransportContactKind,
@@ -39,7 +41,7 @@ interface InboxEntry {
   name: string
   topic: string
   avatar?: string
-  unread: number
+  unread?: number
   lastAt: string
   preview: string
 }
@@ -51,84 +53,122 @@ function formatMessageDate(value: string | null) {
 }
 
 function errorMessage(error: unknown, fallback: string) {
-  return error instanceof ApiError && error.message ? error.message : fallback
+  return error instanceof ApiError && error.message && !/^API \d+$/.test(error.message) ? error.message : fallback
 }
 
 function pollConversation(load: (signal: AbortSignal) => Promise<void>, interval: number) {
   const request = new AbortController()
   let timer: number | undefined
+  let busy = false
 
   async function refresh() {
-    await load(request.signal)
-    if (!request.signal.aborted) timer = window.setTimeout(refresh, interval)
+    if (busy || request.signal.aborted || document.hidden) return
+    window.clearTimeout(timer)
+    busy = true
+    try {
+      await load(request.signal)
+    } finally {
+      busy = false
+      if (!request.signal.aborted && !document.hidden) timer = window.setTimeout(refresh, interval)
+    }
   }
 
   void refresh()
+  window.addEventListener('focus', refresh)
+  window.addEventListener('online', refresh)
+  document.addEventListener('visibilitychange', refresh)
   return () => {
     request.abort()
     window.clearTimeout(timer)
+    window.removeEventListener('focus', refresh)
+    window.removeEventListener('online', refresh)
+    document.removeEventListener('visibilitychange', refresh)
   }
 }
 
 export function Messages() {
-  const { session } = useAuth()
-  return session ? <MessagesInbox key={session.email} session={session} /> : null
+  const { session, authEnabled } = useAuth()
+  return session ? <MessagesInbox key={session.email} transportEnabled={authEnabled && !USE_MOCKS} /> : null
 }
 
-function MessagesInbox({ session }: { session: Session }) {
+function MessagesInbox({ transportEnabled }: { transportEnabled: boolean }) {
   const [params, setParams] = useSearchParams()
-  const [housingConversations, setHousingConversations] = useState<Conversation[]>(seed)
-  const [activeHousingId, setActiveHousingId] = useState(seed[0]?.id)
+  const [housingConversations, setHousingConversations] = useState<Conversation[]>(USE_MOCKS ? seed : [])
+  const [activeHousingId, setActiveHousingId] = useState(USE_MOCKS ? seed[0]?.id : undefined)
   const [housingThreadOpen, setHousingThreadOpen] = useState(false)
   const [transportConversations, setTransportConversations] = useState<TransportChatSummary[]>([])
-  const [listLoading, setListLoading] = useState(true)
+  const [defaultTransportId, setDefaultTransportId] = useState<string>()
+  const transportRevision = useRef(0)
+  const [listLoading, setListLoading] = useState(transportEnabled)
   const [listError, setListError] = useState<string | null>(null)
+  const [listRetry, setListRetry] = useState(0)
   const [contactFailure, setContactFailure] = useState<{ key: string; message: string }>()
+  const [contactRetry, setContactRetry] = useState(0)
   const [query, setQuery] = useState('')
 
   const requestedId = params.get('conversation')
   const contactId = params.get('contactId')
   const contactKind = contactKinds.find((kind) => kind === params.get('contact'))
   const hasContact = params.has('contact') || params.has('contactId')
+  const transportOnly = hasContact || params.get('scope') === 'transport'
+  const visibleHousing = transportOnly ? [] : housingConversations
   const contactKey = `${contactKind}:${contactId}`
-  const contactError = hasContact && (!contactKind || !contactId)
-    ? 'Ce lien de conversation est incomplet.'
-    : contactFailure?.key === contactKey ? contactFailure.message : null
-  const mobileThread = hasContact || Boolean(requestedId) || housingThreadOpen
-  const activeId = hasContact ? null : requestedId ?? activeHousingId
+  const contactError = !hasContact ? null
+    : !contactKind || !contactId ? 'Ce lien de conversation est incomplet.'
+      : !transportEnabled ? 'La messagerie de déménagement nécessite une connexion à un compte TSH réel.'
+        : contactFailure?.key === contactKey ? contactFailure.message : null
+  const mobileThread = hasContact || Boolean(requestedId) || (!transportOnly && housingThreadOpen)
+  const firstConversation = visibleHousing.some(({ id }) => id === activeHousingId) ? activeHousingId
+    : transportConversations.find(({ id }) => id === defaultTransportId)?.id ?? transportConversations[0]?.id
+  const activeId = hasContact ? null : requestedId ?? firstConversation
   const activeTransport = transportConversations.find(({ id }) => id === activeId)
-  const activeHousing = housingConversations.find(({ id }) => id === activeId)
-
-  useEffect(() => pollConversation(async (signal) => {
-    try {
-      const conversations = await listTransportConversations(session, signal)
-      if (signal.aborted) return
-      // La liste peut arriver après l’ouverture d’une nouvelle conversation.
-      setTransportConversations((current) => {
-        const receivedIds = new Set(conversations.map(({ id }) => id))
-        return [...conversations, ...current.filter(({ id }) => !receivedIds.has(id))]
-      })
-      setListError(null)
-    } catch {
-      if (signal.aborted) return
-      setListError('Impossible de charger les conversations de déménagement.')
-    } finally {
-      if (!signal.aborted) setListLoading(false)
-    }
-  }, 5000), [session])
+  const activeHousing = visibleHousing.find(({ id }) => id === activeId)
 
   useEffect(() => {
-    if (!contactKind || !contactId) return
+    if (!transportEnabled) return
+    return pollConversation(async (signal) => {
+      const revision = transportRevision.current
+      try {
+        const conversations = await listTransportConversations(signal)
+        if (signal.aborted) return
+        // Une ouverture ou un envoi peut se terminer pendant ce chargement.
+        if (revision === transportRevision.current) {
+          setTransportConversations(conversations)
+          setDefaultTransportId((current) => current ?? (conversations.find(({ unread }) => unread > 0) ?? conversations[0])?.id)
+        }
+        setListError(null)
+      } catch (error) {
+        if (!signal.aborted) setListError(errorMessage(error, 'Impossible de charger les conversations de déménagement.'))
+      } finally {
+        if (!signal.aborted) setListLoading(false)
+      }
+    }, 5000)
+  }, [listRetry, transportEnabled])
+
+  useEffect(() => {
+    if (!transportEnabled) return
+    function refreshUnread() {
+      transportRevision.current += 1
+      setListRetry((current) => current + 1)
+    }
+    window.addEventListener(transportMessageReadEvent, refreshUnread)
+    return () => window.removeEventListener(transportMessageReadEvent, refreshUnread)
+  }, [transportEnabled])
+
+  useEffect(() => {
+    if (!transportEnabled || !contactKind || !contactId) return
     const request = new AbortController()
     setContactFailure(undefined)
-    void openTransportConversation(session, contactKind, contactId, request.signal)
+    void openTransportConversation(contactKind, contactId, request.signal)
       .then((conversation) => {
         if (request.signal.aborted) return
-        setTransportConversations((current) => [
-          conversation,
-          ...current.filter(({ id }) => id !== conversation.id),
-        ])
-        setParams({ conversation: conversation.id }, { replace: true })
+        transportRevision.current += 1
+        setTransportConversations((current) => {
+          const existing = current.find(({ id }) => id === conversation.id)
+          return existing ? current : [conversation, ...current]
+        })
+        setDefaultTransportId(conversation.id)
+        setParams({ scope: 'transport', conversation: conversation.id }, { replace: true })
       })
       .catch((error: unknown) => {
         if (request.signal.aborted) return
@@ -138,12 +178,13 @@ function MessagesInbox({ session }: { session: Session }) {
         })
       })
     return () => request.abort()
-  }, [contactId, contactKey, contactKind, session, setParams])
+  }, [contactId, contactKey, contactKind, contactRetry, setParams, transportEnabled])
 
   function selectConversation(id: string) {
-    if (!housingConversations.some((conversation) => conversation.id === id)) {
+    if (!visibleHousing.some((conversation) => conversation.id === id)) {
       setHousingThreadOpen(false)
-      setParams({ conversation: id })
+      setDefaultTransportId(id)
+      setParams({ scope: 'transport', conversation: id })
       return
     }
 
@@ -172,13 +213,17 @@ function MessagesInbox({ session }: { session: Session }) {
   }
 
   function updateTransportPreview(id: string, message: TransportChatMessage) {
-    setTransportConversations((current) => current.map((conversation) => conversation.id === id
-      ? { ...conversation, lastAt: message.createdAt, lastMessage: message.text }
-      : conversation))
+    transportRevision.current += 1
+    setTransportConversations((current) => {
+      const conversation = current.find((entry) => entry.id === id)
+      if (!conversation || (conversation.lastAt && Date.parse(conversation.lastAt) > Date.parse(message.createdAt))) return current
+      const updated = { ...conversation, lastAt: message.createdAt, lastMessage: message.text }
+      return [updated, ...current.filter((entry) => entry.id !== id)]
+    })
   }
 
   const inbox: InboxEntry[] = [
-    ...housingConversations.map((conversation) => ({
+    ...visibleHousing.map((conversation) => ({
       id: conversation.id,
       name: conversation.name,
       topic: conversation.listing,
@@ -191,7 +236,7 @@ function MessagesInbox({ session }: { session: Session }) {
       id: conversation.id,
       name: conversation.name,
       topic: transportTopic,
-      unread: 0,
+      unread: conversation.unread,
       lastAt: formatMessageDate(conversation.lastAt),
       preview: conversation.lastMessage ?? 'Aucun message',
     })),
@@ -203,11 +248,12 @@ function MessagesInbox({ session }: { session: Session }) {
     ? contactError ?? 'Ouverture de la conversation…'
     : listLoading
       ? 'Chargement des conversations…'
-      : listError ?? (requestedId ? 'Cette conversation est introuvable.' : 'Sélectionne une conversation.')
+      : listError ?? (requestedId ? 'Cette conversation est introuvable.' : inbox.length > 0
+        ? 'Sélectionne une conversation.' : 'Choisis un transporteur dans Déménagement pour lui écrire.')
 
   function showInbox() {
     setHousingThreadOpen(false)
-    if (hasContact || requestedId) setParams({}, { replace: true })
+    if (hasContact || requestedId) setParams(transportOnly || activeTransport ? { scope: 'transport' } : {}, { replace: true })
   }
 
   return (
@@ -245,9 +291,10 @@ function MessagesInbox({ session }: { session: Session }) {
           </div>
 
           <div className="flex-1 overflow-y-auto">
-            {filtered.length === 0 && (
+            {filtered.length === 0 && !listError && (
               <p role="status" className="p-6 text-center text-[11.5px] text-ink-soft">
-                {listLoading ? 'Chargement des conversations…' : 'Aucune conversation trouvée.'}
+                {listLoading ? 'Chargement des conversations…' : query.trim()
+                  ? 'Aucun résultat pour cette recherche.' : 'Aucune conversation pour le moment.'}
               </p>
             )}
             {filtered.map((conversation) => (
@@ -263,9 +310,10 @@ function MessagesInbox({ session }: { session: Session }) {
               >
                 <div className="relative shrink-0">
                   <ConversationAvatar image={conversation.avatar} />
-                  {conversation.unread > 0 && (
-                    <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-clay text-[8px] font-bold text-ink">
-                      {conversation.unread}
+                  {Boolean(conversation.unread) && (
+                    <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-clay px-1 text-[8px] font-bold text-ink">
+                      <span aria-hidden="true">{(conversation.unread ?? 0) > 99 ? '99+' : conversation.unread}</span>
+                      <span className="sr-only">{conversation.unread} non lu(s)</span>
                     </span>
                   )}
                 </div>
@@ -281,7 +329,14 @@ function MessagesInbox({ session }: { session: Session }) {
                 </div>
               </button>
             ))}
-            {listError && <p role="status" className="px-4 pt-4 text-[11.5px] text-rust">{listError}</p>}
+            {listError && (
+              <div className="px-4 pt-4 text-[11.5px]">
+                <p role="status" className="text-rust">{listError}</p>
+                <button type="button" className="btn-ghost btn-sm mt-2" onClick={() => setListRetry((current) => current + 1)}>
+                  Réessayer
+                </button>
+              </div>
+            )}
           </div>
           {activeHousing && (
             <div className="border-t border-ink/[0.07] p-3">
@@ -300,7 +355,7 @@ function MessagesInbox({ session }: { session: Session }) {
             <TransportThread
               key={activeTransport.id}
               conversation={activeTransport}
-              session={session}
+              openedOnMobile={mobileThread}
               onBack={showInbox}
               onMessage={updateTransportPreview}
             />
@@ -317,8 +372,15 @@ function MessagesInbox({ session }: { session: Session }) {
           ) : (
             <>
               {mobileThread && <div className="px-4 pt-3 lg:hidden"><BackToInbox onClick={showInbox} /></div>}
-              <div role="status" className="grid flex-1 place-items-center p-8 text-center text-sm text-ink-soft">
-                {noThreadMessage}
+              <div className="grid flex-1 place-items-center p-8 text-center text-sm text-ink-soft">
+                <div className="space-y-3">
+                  <p role="status">{noThreadMessage}</p>
+                  {hasContact && contactFailure?.key === contactKey && (
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => setContactRetry((current) => current + 1)}>
+                      Réessayer
+                    </button>
+                  )}
+                </div>
               </div>
             </>
           )}
@@ -330,29 +392,30 @@ function MessagesInbox({ session }: { session: Session }) {
 
 function TransportThread({
   conversation,
-  session,
+  openedOnMobile,
   onBack,
   onMessage,
 }: {
   conversation: TransportChatSummary
-  session: Session
+  openedOnMobile: boolean
   onBack: () => void
   onMessage: (id: string, message: TransportChatMessage) => void
 }) {
   const [messages, setMessages] = useState<TransportChatMessage[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadRetry, setLoadRetry] = useState(0)
+  const messageRevision = useRef(0)
+  const readThrough = useRef<string | undefined>(undefined)
+  const markingRead = useRef(false)
   const { id } = conversation
 
   useEffect(() => pollConversation(async (signal) => {
+    const revision = messageRevision.current
     try {
-      const received = await getTransportMessages(session, id, signal)
+      const received = await getTransportMessages(id, signal)
       if (signal.aborted) return
-      // Un envoi peut se terminer pendant la récupération des messages.
-      setMessages((current) => {
-        const receivedIds = new Set(received.map((message) => message.id))
-        return [...received, ...current.filter((message) => !receivedIds.has(message.id))]
-      })
+      if (revision === messageRevision.current) setMessages(received)
       setLoadError(null)
     } catch (error) {
       if (signal.aborted) return
@@ -360,7 +423,33 @@ function TransportThread({
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, 3000), [id, session])
+  }, 3000), [id, loadRetry])
+
+  useEffect(() => {
+    const lastIncoming = messages.reduce<string | undefined>((latest, message) => message.mine ? latest : message.id, undefined)
+    if (!lastIncoming) return
+    const desktop = window.matchMedia('(min-width: 64rem)')
+
+    function readVisibleMessages() {
+      if (!lastIncoming || document.hidden || !document.hasFocus() || (!openedOnMobile && !desktop.matches)
+          || markingRead.current || readThrough.current === lastIncoming) return
+      markingRead.current = true
+      void markTransportMessagesRead(id, lastIncoming)
+        .then(() => { readThrough.current = lastIncoming })
+        .catch(() => { /* The next message refresh retries the read receipt. */ })
+        .finally(() => { markingRead.current = false })
+    }
+
+    readVisibleMessages()
+    desktop.addEventListener('change', readVisibleMessages)
+    window.addEventListener('focus', readVisibleMessages)
+    document.addEventListener('visibilitychange', readVisibleMessages)
+    return () => {
+      desktop.removeEventListener('change', readVisibleMessages)
+      window.removeEventListener('focus', readVisibleMessages)
+      document.removeEventListener('visibilitychange', readVisibleMessages)
+    }
+  }, [id, messages, openedOnMobile])
 
   return (
     <ChatThread
@@ -376,10 +465,12 @@ function TransportThread({
       }))}
       loading={loading}
       loadError={loadError}
+      onRetry={() => setLoadRetry((current) => current + 1)}
       onBack={onBack}
       onSend={async (text) => {
-        const message = await sendTransportMessage(session, id, text)
-        setMessages((current) => current.some(({ id }) => id === message.id) ? current : [...current, message])
+        const message = await sendTransportMessage(id, text)
+        messageRevision.current += 1
+        setMessages((current) => current.some((entry) => entry.id === message.id) ? current : [...current, message])
         onMessage(id, message)
       }}
     />
@@ -418,6 +509,7 @@ function ChatThread({
   transport,
   loading,
   loadError,
+  onRetry,
   onBack,
   onSend,
 }: {
@@ -429,6 +521,7 @@ function ChatThread({
   transport?: boolean
   loading?: boolean
   loadError?: string | null
+  onRetry?: () => void
   onBack: () => void
   onSend: (text: string) => void | Promise<void>
 }) {
@@ -505,7 +598,12 @@ function ChatThread({
             </p>
           </div>
         )}
-        {loadError && <p role="status" className="text-center text-[11.5px] text-rust">{loadError}</p>}
+        {loadError && (
+          <div className="text-center text-[11.5px]">
+            <p role="status" className="text-rust">{loadError}</p>
+            {onRetry && <button type="button" className="btn-ghost btn-sm mt-2" onClick={onRetry}>Réessayer</button>}
+          </div>
+        )}
         {messages.length === 0 && !loadError && (
           <p role="status" className="text-center text-[11.5px] text-ink-soft">
             {loading ? 'Chargement des messages…' : 'Aucun message pour le moment.'}

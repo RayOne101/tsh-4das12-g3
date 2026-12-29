@@ -9,56 +9,6 @@ const montant = (n: number) => n.toLocaleString('fr-TN', { minimumFractionDigits
 const types = { STUDIO: 'Studio', APARTMENT: 'Appartement', HOUSE: 'Maison', OTHER: 'Logement' }
 const lien = (id: string) => '/app/contrats?logement=' + encodeURIComponent(id)
 
-const statuts = { PENDING: 'En vérification', APPROVED: 'En ligne', REJECTED: 'Refusée', REMOVED: 'Retirée' }
-
-export function MesLogements({ statut }: { statut?: StatutAnnonceLogement }) {
-  const [page, setPage] = useState(0)
-  const [annonces, setAnnonces] = useState<Awaited<ReturnType<typeof logementsApi.mesAnnonces>>>()
-  const [erreur, setErreur] = useState(false)
-  const [revision, setRevision] = useState(0)
-
-  useEffect(() => {
-    const ctrl = new AbortController()
-    setAnnonces(undefined)
-    setErreur(false)
-    logementsApi.mesAnnonces(page, ctrl.signal)
-      .then(data => { if (!ctrl.signal.aborted) setAnnonces(data) })
-      .catch(() => { if (!ctrl.signal.aborted) setErreur(true) })
-    return () => ctrl.abort()
-  }, [page, revision])
-
-  const logements = annonces?.content.filter(item => !statut || item.status === statut)
-  return (
-    <section className="rounded-2xl border border-ink/10 bg-white p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-semibold">Mes logements</h2>
-        <Link className="btn-primary btn-sm" to="/app/annonces/nouvelle">Publier un logement</Link>
-      </div>
-      {erreur && <p className="mt-3 text-sm" role="alert">Impossible de charger tes logements.{' '}
-        <button className="link-underline" onClick={() => setRevision(value => value + 1)}>Réessayer</button>
-      </p>}
-      {!annonces && !erreur && <p className="mt-3 text-sm" role="status">Chargement de tes logements…</p>}
-      {logements?.length === 0 && <p className="mt-3 text-sm">Aucun logement à afficher sur cette page.</p>}
-      <ul className="divide-y divide-ink/10">
-        {logements?.map(item => (
-          <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
-              <p className="font-medium">{item.title}</p>
-              <p className="text-sm text-ink-soft">{item.city} · {montant(item.rent)} / mois · {statuts[item.status]}</p>
-              {item.moderationNote && <p className="text-sm">{item.moderationNote}</p>}
-            </div>
-            {item.status === 'APPROVED' && <Link className="btn-ghost btn-sm" to={`/logements/${item.id}`}>Voir l’annonce</Link>}
-          </li>
-        ))}
-      </ul>
-      {annonces && (page > 0 || annonces.totalPages > 1) && <div className="flex justify-between">
-        <button className="btn-ghost btn-sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Précédent</button>
-        <button className="btn-ghost btn-sm" disabled={page + 1 >= annonces.totalPages} onClick={() => setPage(page + 1)}>Suivant</button>
-      </div>}
-    </section>
-  )
-}
-
 export function AnnoncesBail({ choisir }: { choisir?: (id: string) => void }) {
   const [page, setPage] = useState(0)
   const [data, setData] = useState<Awaited<ReturnType<typeof logementsApi.annonces>>>()
@@ -154,4 +104,54 @@ export function FicheBail({ id, formulaire }: {
       </> : formulaire ? formulaire(bien)
         : <Link className="btn-primary" to={lien(id)}>Préparer le bail</Link>}
   </div>
+}
+
+const statuts = { PENDING: 'En vérification', APPROVED: 'En ligne', REJECTED: 'Refusée', REMOVED: 'Retirée' }
+
+export function MesLogements({ statut }: { statut?: StatutAnnonceLogement }) {
+  const [page, setPage] = useState(0)
+  const [annonces, setAnnonces] = useState<Awaited<ReturnType<typeof logementsApi.mesAnnonces>>>()
+  const [erreur, setErreur] = useState(false)
+  const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    setAnnonces(undefined)
+    setErreur(false)
+    logementsApi.mesAnnonces(page, ctrl.signal)
+      .then(data => { if (!ctrl.signal.aborted) setAnnonces(data) })
+      .catch(() => { if (!ctrl.signal.aborted) setErreur(true) })
+    return () => ctrl.abort()
+  }, [page, revision])
+
+  const logements = annonces?.content.filter(item => !statut || item.status === statut)
+  return (
+    <section className="rounded-2xl border border-ink/10 bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-semibold">Mes logements</h2>
+        <Link className="btn-primary btn-sm" to="/app/annonces/nouvelle">Publier un logement</Link>
+      </div>
+      {erreur && <p className="mt-3 text-sm" role="alert">Impossible de charger tes logements.{' '}
+        <button className="link-underline" onClick={() => setRevision(value => value + 1)}>Réessayer</button>
+      </p>}
+      {!annonces && !erreur && <p className="mt-3 text-sm" role="status">Chargement de tes logements…</p>}
+      {logements?.length === 0 && <p className="mt-3 text-sm">Aucun logement à afficher sur cette page.</p>}
+      <ul className="divide-y divide-ink/10">
+        {logements?.map(item => (
+          <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div>
+              <p className="font-medium">{item.title}</p>
+              <p className="text-sm text-ink-soft">{item.city} · {montant(item.rent)} / mois · {statuts[item.status]}</p>
+              {item.moderationNote && <p className="text-sm">{item.moderationNote}</p>}
+            </div>
+            {item.status === 'APPROVED' && <Link className="btn-ghost btn-sm" to={`/logements/${item.id}`}>Voir l’annonce</Link>}
+          </li>
+        ))}
+      </ul>
+      {annonces && (page > 0 || annonces.totalPages > 1) && <div className="flex justify-between">
+        <button className="btn-ghost btn-sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Précédent</button>
+        <button className="btn-ghost btn-sm" disabled={page + 1 >= annonces.totalPages} onClick={() => setPage(page + 1)}>Suivant</button>
+      </div>}
+    </section>
+  )
 }

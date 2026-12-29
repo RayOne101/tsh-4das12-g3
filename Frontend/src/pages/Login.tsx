@@ -4,6 +4,7 @@ import { ArrowRight, ArrowUpRight, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { Brand } from '@/components/Brand'
 import { useAuth } from '@/lib/auth'
 import type { Role } from '@/lib/data'
+import { signInErrorMessage } from '@/lib/oidc'
 import { useToast } from '@/lib/toast'
 
 export function Login() {
@@ -37,12 +38,7 @@ export function Login() {
         toast(`Connexion réussie — Bienvenue ${tokens.claims.name ?? email} !`, 'success')
         navigate(returnTo)
       } catch (err) {
-        const msg = err instanceof Error ? err.message : ''
-        if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.toLowerCase().includes('fetch')) {
-          toast("Serveur d'authentification (Keycloak) injoignable sur le port 8085. Démarrez les conteneurs Docker.", 'error')
-        } else {
-          toast('E-mail ou mot de passe incorrect.', 'error')
-        }
+        toast(signInErrorMessage(err), 'error')
       } finally {
         setLoading(false)
       }

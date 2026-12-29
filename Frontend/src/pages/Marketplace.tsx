@@ -303,10 +303,8 @@ export function Marketplace() {
               Connecte-toi pour accéder au Marketplace
             </h2>
             <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
-              Une fois connecté (ex.{' '}
-              <code className="rounded bg-cream px-1.5 py-0.5 text-ink">etudiant@tsh.tn</code> /{' '}
-              <code className="rounded bg-cream px-1.5 py-0.5 text-ink">etudiant123</code>), tu verras tous
-              les meubles publiés par la communauté et tu pourras acheter, discuter ou publier.
+              Une fois connecté, tu verras les meubles publiés par la communauté et tu pourras acheter,
+              discuter ou publier.
             </p>
             <Link to="/connexion?returnTo=/meubles" className="btn-primary mt-5 inline-flex">
               <LogIn className="size-4" />

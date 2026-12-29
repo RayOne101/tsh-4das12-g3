@@ -2,12 +2,16 @@
   "realm": "tsh",
   "displayName": "Trusted Student Housing",
   "enabled": true,
-  "sslRequired": "none",
+  "sslRequired": "external",
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": true,
+  "loginTheme": "tsh",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr"],
+  "defaultLocale": "fr",
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
   "smtpServer": {
@@ -131,45 +135,6 @@
       "clientRoles": {
         "realm-management": ["manage-users"]
       }
-    },
-    {
-      "username": "admin@tsh.tn",
-      "enabled": true,
-      "email": "admin@tsh.tn",
-      "emailVerified": true,
-      "firstName": "Admin",
-      "lastName": "TSH",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "admin123",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "ROLE_USER",
-        "ROLE_ADMIN"
-      ],
-      "requiredActions": []
-    },
-    {
-      "username": "etudiant@tsh.tn",
-      "enabled": true,
-      "email": "etudiant@tsh.tn",
-      "emailVerified": true,
-      "firstName": "Etudiant",
-      "lastName": "Test",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "etudiant123",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "ROLE_USER"
-      ],
-      "requiredActions": []
     }
   ]
 }

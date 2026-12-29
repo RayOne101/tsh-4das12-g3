@@ -104,7 +104,9 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:8085}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}
+      KC_HOSTNAME_STRICT: "true"
+      KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: "true"
       KC_DB: postgres
       KC_DB_URL: ${KEYCLOAK_DB_URL:-jdbc:postgresql://postgres-user:5432/keycloak}
@@ -117,6 +119,7 @@ services:
       - "8085:8080"
     volumes:
       - ./infrastructure/keycloak/tsh-realm.json:/opt/keycloak/data/import/tsh-realm.json:ro
+      - ./infrastructure/keycloak/themes/tsh:/opt/keycloak/themes/tsh:ro
 
   mailpit:
     image: axllent/mailpit:latest
@@ -125,8 +128,8 @@ services:
     environment:
       MP_WEBROOT: /mail/
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
   keycloak-smtp-init:
     image: curlimages/curl:8.11.1
@@ -142,7 +145,7 @@ services:
       - -c
       - |
         until TOKEN=$$(curl -sf -X POST "http://keycloak:8080/realms/master/protocol/openid-connect/token" -d "grant_type=password" -d "client_id=admin-cli" -d "username=$$KC_ADMIN" -d "password=$$KC_PASS" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p') && [ -n "$$TOKEN" ]; do sleep 3; done
-        curl -sf -X PUT "http://keycloak:8080/admin/realms/tsh" -H "Authorization: Bearer $$TOKEN" -H "Content-Type: application/json" -d '{"resetPasswordAllowed":true,"smtpServer":{"host":"mailpit","port":"1025","from":"noreply@tsh.tn","fromDisplayName":"TSH Platform","ssl":"false","starttls":"false","auth":"false"}}'
+        curl -sf -X PUT "http://keycloak:8080/admin/realms/tsh" -H "Authorization: Bearer $$TOKEN" -H "Content-Type: application/json" -d '{"resetPasswordAllowed":true,"sslRequired":"external","loginTheme":"tsh","internationalizationEnabled":true,"supportedLocales":["fr"],"defaultLocale":"fr","smtpServer":{"host":"mailpit","port":"1025","from":"noreply@tsh.tn","fromDisplayName":"TSH Platform","ssl":"false","starttls":"false","auth":"false"}}'
     restart: "no"
 
   # -------------------------------------------------------------
@@ -322,7 +325,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       EUREKA_URL: http://eureka:8761/eureka/
       KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8085/realms/tsh}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
@@ -362,7 +365,7 @@ services:
       DB_USERNAME: ${POSTGRES_USER:-postgres}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       EUREKA_URL: http://eureka:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8085/realms/tsh}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       MINIO_URL: http://minio:9000
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
@@ -409,7 +412,7 @@ services:
       EUREKA_URL: http://eureka:8761/eureka/
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
       EUREKA_INSTANCE_HOSTNAME: ${EUREKA_INSTANCE_HOSTNAME:-localhost}
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8085/realms/tsh}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       MINIO_URL: http://minio:9000
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
@@ -451,7 +454,7 @@ services:
       EUREKA_URL: http://eureka:8761/eureka/
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
       EUREKA_INSTANCE_HOSTNAME: ${EUREKA_INSTANCE_HOSTNAME:-localhost}
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8085/realms/tsh}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       MINIO_URL: http://minio:9000
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
@@ -489,7 +492,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       EUREKA_URL: http://eureka:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8085/realms/tsh}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
@@ -523,7 +526,7 @@ services:
       TRANSPORT_DB_USER: ${POSTGRES_USER:-postgres}
       TRANSPORT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       EUREKA_URL: http://eureka:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8085/realms/tsh}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8085}/realms/tsh
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tsh/protocol/openid-connect/certs
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
 

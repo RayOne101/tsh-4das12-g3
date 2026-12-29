@@ -11,6 +11,10 @@ on:
         description: "Docker image tag to deploy from GHCR (e.g. latest or v1.0.0)"
         required: false
         default: "latest"
+      keycloak_public_url:
+        description: "Public HTTPS origin used by Keycloak and backend JWT validation"
+        required: false
+        default: ""
 
 jobs:
   deploy:
@@ -18,14 +22,47 @@ jobs:
     runs-on: self-hosted
     env:
       IMAGE_TAG: ${{ github.event.inputs.image_tag || 'latest' }}
+      KEYCLOAK_PUBLIC_URL: ${{ github.event.inputs.keycloak_public_url || vars.KEYCLOAK_PUBLIC_URL || 'https://thing-lindsay-commissioners-pharmacies.trycloudflare.com' }}
     steps:
+      - name: Validate public Keycloak origin
+        run: |
+          KEYCLOAK_PUBLIC_URL="${KEYCLOAK_PUBLIC_URL%/}"
+          case "$KEYCLOAK_PUBLIC_URL" in
+            https://*) ;;
+            *) echo "::error::KEYCLOAK_PUBLIC_URL must be an HTTPS origin"; exit 1 ;;
+          esac
+          KEYCLOAK_HOST="${KEYCLOAK_PUBLIC_URL#https://}"
+          case "$KEYCLOAK_HOST" in
+            ""|*/*|*'?'*|*'#'*|*@*) echo "::error::KEYCLOAK_PUBLIC_URL must contain only an origin"; exit 1 ;;
+          esac
+          echo "KEYCLOAK_PUBLIC_URL=$KEYCLOAK_PUBLIC_URL" >> "$GITHUB_ENV"
+
       - name: Pull pre-built GHCR images & deploy on Ubuntu Server
         run: |
           cd ~/tsh-4das12-g3
           git pull origin main
+          export MINIO_PUBLIC_URL="$KEYCLOAK_PUBLIC_URL"
           docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env pull
           docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env up -d --no-build
           docker pull ghcr.io/rayone101/tsh-frontend:${IMAGE_TAG}
           docker rm -f tsh-frontend 2>/dev/null || true
           docker run -d --name tsh-frontend --restart always -p 80:80 --add-host=host.docker.internal:host-gateway ghcr.io/rayone101/tsh-frontend:${IMAGE_TAG}
           docker image prune -f
+
+      - name: Wait for public auth and API readiness
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS "$KEYCLOAK_PUBLIC_URL/realms/tsh/.well-known/openid-configuration" |
+              python3 -c "import json,sys; d=json.load(sys.stdin); base=sys.argv[1]; assert d['issuer']==base+'/realms/tsh'; assert all(d[k].startswith(base+'/') for k in ('authorization_endpoint','token_endpoint','end_session_endpoint','jwks_uri'))" "$KEYCLOAK_PUBLIC_URL" &&
+              curl -fsS "$KEYCLOAK_PUBLIC_URL/" >/dev/null &&
+              curl -fsS http://localhost:8083/actuator/health >/dev/null; then
+              status=$(curl -sS -o /dev/null -w '%{http_code}' "$KEYCLOAK_PUBLIC_URL/api/utilisateurs/me")
+              case "$status" in
+                401|403) echo "Public frontend, Keycloak issuer, Gateway, and protected API are ready."; exit 0 ;;
+              esac
+            fi
+            echo "Waiting for Keycloak, Gateway, and User API (attempt $attempt/60)."
+            sleep 10
+          done
+          echo "::error::Deployment did not reach healthy auth/API state within 10 minutes."
+          exit 1

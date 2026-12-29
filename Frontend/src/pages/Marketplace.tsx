@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   CreditCard,
   Heart,
+  Inbox,
   Loader2,
   LogIn,
   MapPin,
@@ -13,6 +14,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sofa,
   Trash2,
   User,
 } from 'lucide-react'
@@ -23,7 +25,7 @@ import { MyListingsInline } from '@/components/MyListingsInline'
 import { MarketplaceFormModal } from '@/components/MarketplaceFormModal'
 import { MarketplaceCheckoutModal } from '@/components/MarketplaceCheckoutModal'
 import { MarketplaceChatBox } from '@/components/MarketplaceChatBox'
-import { MyMarketplaceListings } from '@/components/MyMarketplaceListings'
+import { MyMarketplaceListings, type MarketplaceSpaceTab } from '@/components/MyMarketplaceListings'
 import {
   USE_MOCKS,
   createDemandeMeuble,
@@ -72,7 +74,7 @@ export function Marketplace() {
   const { isAuthenticated, userId } = useAuth()
   const { favorites, toggleFavorite } = useFavorites()
   const [onlyFavorites, setOnlyFavorites] = useState(false)
-  const [myListingsOpen, setMyListingsOpen] = useState(false)
+  const [activeView, setActiveView] = useState<'catalog' | MarketplaceSpaceTab>('catalog')
   const [category, setCategory] = useState('Tout')
   const [query, setQuery] = useState('')
   const [condition, setCondition] = useState('Toutes')
@@ -113,7 +115,7 @@ export function Marketplace() {
       setAchats([])
       setVentes([])
       setSelected(null)
-      setMyListingsOpen(false)
+      setActiveView('catalog')
       return
     }
     setLoadingCatalog(true)
@@ -152,8 +154,10 @@ export function Marketplace() {
 
   const sourceItems = useMemo(() => {
     if (!realMode) return mockItems
-    return realAnnonces.map(fromAnnonceMeuble)
-  }, [realMode, realAnnonces])
+    return realAnnonces
+      .filter((a) => !currentUserSub || a.vendeurId !== currentUserSub)
+      .map(fromAnnonceMeuble)
+  }, [realMode, realAnnonces, currentUserSub])
 
   const sliderMax = useMemo(() => {
     const highest = sourceItems.reduce((acc, item) => Math.max(acc, item.price), 0)
@@ -426,26 +430,92 @@ export function Marketplace() {
 
           <div>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 {isAuthenticated && (
                   <button
                     type="button"
-                    onClick={() => setMyListingsOpen((v) => !v)}
+                    onClick={() =>
+                      setActiveView((v) => (v === 'catalog' ? 'annonces' : 'catalog'))
+                    }
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition shadow-sm',
-                      myListingsOpen
-                        ? 'bg-ink text-cream'
-                        : 'border border-ink/10 bg-white text-ink hover:border-ink/25 hover:bg-cream',
+                      activeView === 'catalog'
+                        ? 'border border-ink/10 bg-white text-ink hover:border-ink/25 hover:bg-cream'
+                        : 'border border-ink/15 bg-cream text-ink hover:bg-white',
                     )}
                   >
                     <User className="size-3.5" />
-                    {myListingsOpen ? 'Retour aux meubles' : 'Mon espace Marketplace'}
-                    {realMode && (
-                      <span className="ml-0.5 rounded-full bg-clay-soft px-1.5 py-0.5 text-[10px] font-bold text-clay-deep">
-                        {myAnnonces.length}
-                      </span>
-                    )}
+                    {activeView === 'catalog' ? 'Mon espace Marketplace' : 'Retour aux meubles'}
                   </button>
+                )}
+                {isAuthenticated && realMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveView((v) => (v === 'annonces' ? 'catalog' : 'annonces'))
+                      }
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition shadow-sm',
+                        activeView === 'annonces'
+                          ? 'bg-ink text-cream'
+                          : 'border border-ink/10 bg-white text-ink-soft hover:border-ink/25 hover:bg-cream hover:text-ink',
+                      )}
+                    >
+                      <Sofa className="size-3.5" />
+                      Mes annonces ({myAnnonces.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveView((v) => (v === 'discussions' ? 'catalog' : 'discussions'))
+                      }
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition shadow-sm',
+                        activeView === 'discussions'
+                          ? 'bg-ink text-cream'
+                          : 'border border-ink/10 bg-white text-ink-soft hover:border-ink/25 hover:bg-cream hover:text-ink',
+                      )}
+                    >
+                      <MessageCircle className="size-3.5" />
+                      Discussions ({discussions.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveView((v) => (v === 'demandes' ? 'catalog' : 'demandes'))
+                      }
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition shadow-sm',
+                        activeView === 'demandes'
+                          ? 'bg-ink text-cream'
+                          : 'border border-ink/10 bg-white text-ink-soft hover:border-ink/25 hover:bg-cream hover:text-ink',
+                      )}
+                    >
+                      <Inbox className="size-3.5" />
+                      Demandes ({demandesRecues.length + demandesEnvoyees.length})
+                      {demandesRecues.filter((d) => d.statut === 'EN_ATTENTE').length > 0 && (
+                        <span className="rounded-full bg-clay px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {demandesRecues.filter((d) => d.statut === 'EN_ATTENTE').length}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveView((v) => (v === 'paiements' ? 'catalog' : 'paiements'))
+                      }
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition shadow-sm',
+                        activeView === 'paiements'
+                          ? 'bg-ink text-cream'
+                          : 'border border-ink/10 bg-white text-ink-soft hover:border-ink/25 hover:bg-cream hover:text-ink',
+                      )}
+                    >
+                      <CreditCard className="size-3.5" />
+                      Paiements ({achats.length + ventes.length})
+                    </button>
+                  </>
                 )}
                 {realMode && isAuthenticated && (
                   <button
@@ -462,7 +532,7 @@ export function Marketplace() {
                 )}
               </div>
 
-              {!myListingsOpen && (
+              {activeView === 'catalog' && (
                 <div className="flex flex-wrap items-center gap-2.5">
                   <div className="hidden items-center gap-1 rounded-full border border-ink/10 bg-white p-1 sm:flex">
                     <span className="pl-2.5 pr-1 text-[10px] font-semibold uppercase tracking-wider text-ink-soft">
@@ -500,9 +570,11 @@ export function Marketplace() {
               )}
             </div>
 
-            {myListingsOpen ? (
+            {activeView !== 'catalog' ? (
               realMode ? (
                 <MyMarketplaceListings
+                  activeTab={activeView}
+                  cols={cols}
                   items={myAnnonces}
                   demandesRecues={demandesRecues}
                   demandesEnvoyees={demandesEnvoyees}
@@ -540,7 +612,7 @@ export function Marketplace() {
                 }
                 description={
                   sourceItems.length === 0
-                    ? 'Publie ta première annonce de meuble pour la voir apparaître ici.'
+                    ? "Aucun autre membre n'a encore publié d'annonce. Consulte « Mes annonces » pour voir et gérer les tiennes."
                     : 'Élargis ton budget ou retire un filtre. De nouveaux objets sont publiés chaque jour.'
                 }
                 action={

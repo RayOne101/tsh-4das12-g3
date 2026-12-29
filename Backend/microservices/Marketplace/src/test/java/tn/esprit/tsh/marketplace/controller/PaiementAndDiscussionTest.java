@@ -15,12 +15,14 @@ import org.springframework.test.web.servlet.MvcResult;
 import tn.esprit.tsh.marketplace.repository.AnnonceMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.DemandeMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.MessageMeubleRepository;
+import tn.esprit.tsh.marketplace.repository.NotificationMeubleRepository;
 import tn.esprit.tsh.marketplace.repository.PaiementMeubleRepository;
 
 import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -35,6 +37,9 @@ class PaiementAndDiscussionTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private NotificationMeubleRepository notificationRepository;
 
     @Autowired
     private PaiementMeubleRepository paiementRepository;
@@ -56,6 +61,7 @@ class PaiementAndDiscussionTest {
 
     @BeforeEach
     void cleanDb() {
+        notificationRepository.deleteAll();
         paiementRepository.deleteAll();
         messageRepository.deleteAll();
         demandeRepository.deleteAll();
@@ -287,5 +293,70 @@ class PaiementAndDiscussionTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].statut").value("ECHOU"));
+    }
+
+    @Test
+    void notificationsAreCreatedForMessagesDemandesAcceptationAndPaiement() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/meubles/annonces")
+                        .with(jwt().jwt(j -> j.subject(sellerId.toString()).claim("name", "Rami Ramroum")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "titre": "Meuble chaussure",
+                                  "categorie": "RANGEMENT",
+                                  "typeOffre": "DON",
+                                  "etat": "BON_ETAT",
+                                  "prix": 0,
+                                  "ville": "Bizerte"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String annonceId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        // Buyer sends a demande -> seller receives DEMANDE_RECUE (unread) + buyer has DEMANDE_ENVOYEE
+        MvcResult demandeRes = mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/demandes")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()).claim("name", "Eya Mchirgui")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"message": "Je souhaite recuperer ce meuble"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String demandeId = objectMapper.readTree(demandeRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Buyer sends a message -> seller receives MESSAGE_RECU (unread)
+        mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/messages")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()).claim("name", "Eya Mchirgui")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"contenu": "Disponible ce soir ?"}
+                                """))
+                .andExpect(status().isCreated());
+
+        // Seller has 2 unread notifications (DEMANDE_RECUE + MESSAGE_RECU)
+        mockMvc.perform(get("/api/meubles/notifications/unread-count")
+                        .with(jwt().jwt(j -> j.subject(sellerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(2));
+
+        // Seller accepts demande -> buyer receives DEMANDE_ACCEPTEE (unread)
+        mockMvc.perform(patch("/api/meubles/demandes/" + demandeId + "/accepter")
+                        .with(jwt().jwt(j -> j.subject(sellerId.toString()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/meubles/notifications/unread-count")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(1));
+
+        mockMvc.perform(patch("/api/meubles/notifications/lire-tout")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/meubles/notifications/unread-count")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(0));
     }
 }

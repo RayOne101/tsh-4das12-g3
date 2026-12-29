@@ -250,6 +250,7 @@ services:
   # MICROSERVICE MARKETPLACE (Port 8768)
   # -------------------------------------------------------------
   marketplace:
+    profiles: ["docker-local"]
     build:
       context: .
       dockerfile: Dockerfile.service

@@ -94,9 +94,16 @@
   color: #22221f;
 }
 
-.pf-v5-c-form-control:focus {
+.pf-v5-c-form-control:hover,
+.pf-v5-c-form-control:focus-within {
+  --pf-v5-c-form-control--hover--after--BorderBottomColor: #d07a3b;
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: #d07a3b;
+}
+
+.pf-v5-c-form-control:focus-within {
   border-color: #d07a3b;
   box-shadow: 0 0 0 3px rgb(208 122 59 / 18%);
+  outline-color: #d07a3b;
 }
 
 .pf-v5-c-button.pf-m-primary {
@@ -111,6 +118,21 @@
 .pf-v5-c-button.pf-m-primary:hover {
   background: #b8672d;
   color: #fff;
+}
+
+.pf-v5-c-button.pf-m-secondary,
+.pf-v5-c-button.pf-m-link {
+  border-radius: 999px;
+  color: #356b49;
+}
+
+.pf-v5-c-button.pf-m-secondary {
+  border-color: #356b49;
+}
+
+.pf-v5-c-button.pf-m-secondary:hover {
+  background: rgb(53 107 73 / 7%);
+  color: #22221f;
 }
 
 #kc-form-buttons {

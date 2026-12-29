@@ -20,6 +20,8 @@ import {
   Wallet,
 } from 'lucide-react'
 import { ListingCard } from '@/components/ListingCard'
+import { FicheBail } from '@/components/LogementsBail'
+import { USE_MOCKS } from '@/lib/api'
 import { Modal } from '@/components/Modal'
 import { Photo } from '@/components/Photo'
 import { Rating } from '@/components/ui'
@@ -63,6 +65,12 @@ export function HousingDetail() {
   const [sent, setSent] = useState(false)
   const [message, setMessage] = useState('')
 
+  if (!USE_MOCKS && id && !listing) {
+    return <section className="mx-auto max-w-3xl space-y-6 px-5 py-10">
+      <Link to="/logements" className="link-underline">Retour aux logements</Link>
+      <FicheBail id={id} />
+    </section>
+  }
   if (!listing) {
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center px-5 text-center">

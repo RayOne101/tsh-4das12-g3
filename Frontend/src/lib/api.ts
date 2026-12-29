@@ -98,7 +98,6 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, authenti
 
 export interface NouveauBail {
   logementId: string
-  locataireId: string
   proprietaireId: string
   loyerMensuel: number
   depotGarantie: number
@@ -107,9 +106,42 @@ export interface NouveauBail {
 }
 
 export interface Bail extends NouveauBail {
+  nomLocataire: string | null
+  nomProprietaire: string | null
   id: string
+  locataireId: string
+  titreLogement: string | null
+  adresseLogement: string | null
+  typeLogement: string | null
   statut: 'BROUILLON' | 'ACTIF' | 'RESILIE' | 'CLOTURE'
   urlPdfMinio: string | null
+}
+
+export interface LogementBail {
+  id: string
+  proprietaireId: string
+  titre: string
+  adresse: string
+  typeLogement: 'APARTMENT' | 'STUDIO' | 'HOUSE' | 'OTHER'
+  loyerMensuel: number
+  depotGarantie: number | null
+  disponibilite: boolean
+}
+
+interface AnnonceBail {
+  id: string
+  title: string
+  city: string
+  district: string | null
+  rent: number
+  photos: { url: string }[]
+}
+
+export const logementsApi = {
+  annonces: (page: number, signal: AbortSignal) =>
+    apiFetch<{ content: AnnonceBail[]; totalPages: number }>(`/logements?page=${page}&size=6`, { signal }, false),
+  detail: (id: string, signal: AbortSignal) =>
+    apiFetch<LogementBail>(`/logements/${encodeURIComponent(id)}`, { signal }, false),
 }
 
 export type NaturePaiement = 'DEPOT_GARANTIE' | 'LOYER' | 'CHARGES'
@@ -141,6 +173,7 @@ function postJson<T>(path: string, data: unknown) {
 export const contratsApi = {
   lister: (signal: AbortSignal) => apiFetch<Bail[]>('/contrats', { signal }),
   creer: (bail: NouveauBail) => postJson<Bail>('/contrats', bail),
+  terminer: (id: string, action: 'resilier' | 'cloturer') => apiFetch<Bail>(`/contrats/${id}/${action}`, { method: 'POST' }),
   generer: (id: string) => apiFetch<Bail>(`/contrats/${id}/generer-pdf`, { method: 'POST' }),
   historique: (signal: AbortSignal) => apiFetch<Paiement[]>('/paiements', { signal }),
   initier: (contratId: string, typePaiement: NaturePaiement, montant: number) =>

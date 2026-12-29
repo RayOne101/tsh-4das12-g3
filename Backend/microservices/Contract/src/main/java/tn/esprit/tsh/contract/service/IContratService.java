@@ -16,5 +16,7 @@ public interface IContratService {
 
     ContratResponse genererEtArchiverPdf(UUID contratId, UUID callerId, boolean isAdmin);
 
+    ContratResponse terminer(UUID contratId, UUID callerId, boolean cloturer);
+
     byte[] telechargerDocumentPdf(UUID contratId, UUID callerId, boolean isAdmin);
 }

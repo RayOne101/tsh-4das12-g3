@@ -6,7 +6,7 @@ Périmètre défini par le [cahier des charges](../../../Documentation/TSH_Cahie
 
 ## Parcours disponible
 
-- [x] **PAY-01** Créer le brouillon, contrôler les dates, les parties et les montants. Activer le bail et archiver son PDF. Le premier PDF affiche `ACTIF`. Une erreur de stockage laisse le bail en brouillon.
+- [x] **PAY-01** Créer le brouillon depuis une annonce publiée, contrôler les dates, les parties et les montants. Archiver le PDF à signer sur papier. Une erreur de stockage laisse le bail en brouillon.
 - [x] **PAY-02** Afficher les baux du compte, leurs détails et les PDF privés. Documenter le code 404 en cas de bail absent.
 - [x] **PAY-03** Initier le dépôt ou le loyer au montant du bail. Empêcher deux paiements simultanément en attente du même type et un deuxième dépôt validé. Autoriser une nouvelle tentative après un refus.
 - [x] **PAY-04** Traiter la confirmation selon le mode. Contrôler le payeur en simulation, le secret en mode WEBHOOK et les données relues auprès du prestataire en mode KONNECT. Tester les confirmations répétées, concurrentes et tardives.
@@ -16,7 +16,7 @@ Périmètre défini par le [cahier des charges](../../../Documentation/TSH_Cahie
 ## Vérifications réalisées
 
 - [x] Vérifier la création de `tsh_contrats` sur PostgreSQL neuf et isolé puis rejouer la commande sans recréer la base. Vérifier aussi le volume local existant, l’inscription de Contract dans Eureka et les routes `/api/contrats` et `/api/paiements` dans la Gateway.
-- [x] Exécuter les 24 tests de Contract, compiler la Gateway et vérifier les types et la compilation du frontend.
+- [x] Exécuter les tests de Contract, compiler la Gateway et vérifier les types et la compilation du frontend.
 - [x] Vérifier dans Chrome le lien vers le prestataire, le retour dans TSH, l’attente puis l’affichage du reçu avec des réponses HTTP simulées.
 - [x] Brancher [l’écran React](../../../Frontend/src/pages/app/LiveContracts.tsx) sur les [appels authentifiés](../../../Frontend/src/lib/api.ts), y compris les téléchargements. Conserver les exemples hors ligne lorsque les données fictives sont activées.
 - [x] Tester dans Chrome avec Keycloak, PostgreSQL, MinIO et Kafka. Créer un bail, l’activer, télécharger le PDF, simuler un refus puis un succès de 620,125 DT et recharger la page. Vérifier les mêmes PDF avec les deux comptes de démonstration et un seul événement `PAYMENT_VALIDATED` après rejeu.
@@ -25,8 +25,8 @@ Périmètre défini par le [cahier des charges](../../../Documentation/TSH_Cahie
 
 ## À terminer avec l’équipe
 
-1. [ ] Convenir avec User et Housing de la correspondance entre profils, comptes et logements. Remplacer la saisie manuelle et vérifier que le logement existe et appartient au propriétaire. Le service utilise aujourd’hui le champ `sub` de Keycloak pour chaque partie.
-2. [ ] Rejouer le parcours avec deux membres sans privilège administrateur et un troisième compte extérieur. Le compte propriétaire de la démonstration locale dispose aussi du rôle admin.
+1. [x] Lire le propriétaire Keycloak et les conditions de location dans Housing. Le locataire connecté est identifié par son `sub`.
+2. [x] Rejouer le parcours avec deux membres sans privilège administrateur et un troisième compte extérieur. Le compte extérieur reçoit 403 pour le bail, l’historique et le reçu.
 3. [ ] Tester le dépôt et le premier loyer sur la page hébergée par Konnect Sandbox avec les identifiants de test, y compris le retour automatique, un refus et une nouvelle tentative.
 4. [ ] Exécuter les dossiers 5 et 6 dans Postman avec leurs modes respectifs.
 
@@ -35,10 +35,13 @@ Périmètre défini par le [cahier des charges](../../../Documentation/TSH_Cahie
 Depuis la racine du dépôt, lancer Docker Desktop puis exécuter les commandes suivantes. Garder chaque application Spring dans un terminal distinct. Le service ponctuel `contract-db-init` doit se terminer avec le code 0.
 
 ```powershell
-docker compose -f Backend/docker-compose.yml up -d
+docker compose -f Backend/docker-compose.yml up -d postgres-user contract-db-init services-db-init keycloak minio minio-init kafka zipkin
 docker compose -f Backend/docker-compose.yml ps -a
 mvn -f Backend/infrastructure/Eureka/pom.xml spring-boot:run
 mvn -f Backend/infrastructure/Gateway/pom.xml spring-boot:run
+# Dans le terminal Housing, définir DB_USERNAME, DB_PASSWORD, MINIO_ROOT_USER et MINIO_ROOT_PASSWORD selon Compose.
+mvn -f Backend/microservices/Housing/pom.xml spring-boot:run
+mvn -f Backend/microservices/User/pom.xml spring-boot:run
 ```
 
 Dans le terminal de Contract, définir le mode avant le démarrage.
@@ -57,7 +60,26 @@ $env:VITE_API_URL = "/api"
 npm.cmd --prefix Frontend run dev
 ```
 
-Ouvrir [Contrats et paiements](http://localhost:5173/app/contrats) avec le compte étudiant du [README](../../../README.md). Pour créer un autre bail, demander à l’autre partie de copier « Mon identifiant » sur son écran Contrats. Pour un logement fictif, générer un UUID avec `[guid]::NewGuid()`. Activer le bail, choisir le dépôt ou le loyer, puis simuler le résultat. Retrouver le PDF dans « Reçus ».
+Publier et approuver une annonce disponible dans Housing. Dans [Logements](http://localhost:5173/logements), choisir une annonce publiée puis « Préparer le bail ». On peut aussi la sélectionner dans « Nouveau bail ». Le propriétaire peut copier un lien à transmettre au locataire. Le locataire se connecte, indique les dates puis envoie sa demande. Dans « Contrats », le propriétaire sélectionne « Approuver et générer le PDF ». Cette action active les paiements. Les deux parties peuvent télécharger le bail pour le signer sur papier.
+
+Le serveur lit le profil de chaque participant via GET /api/utilisateurs/me avec son propre jeton lors de sa demande ou de son approbation. Le nom et le téléphone disponibles sont copiés dans le bail. Si User est indisponible, le nom du jeton sert de repli. Les champs manquants, dont la pièce d’identité et l’adresse personnelle, sont modifiables dans le document.
+
+Seul le propriétaire peut approuver le brouillon par POST /api/contrats/{id}/generer-pdf. Le serveur contrôle les conditions de l’annonce et vérifie les chevauchements de baux actifs, dates incluses. Les deux parties peuvent annuler une demande par POST /api/contrats/{id}/resilier. Pour un bail actif, le propriétaire peut enregistrer une résiliation ou une clôture après échéance via POST /api/contrats/{id}/cloturer. Un paiement en attente bloque la fin du bail. Les anciens PDF et reçus restent accessibles.
+
+`POST /api/contrats` accepte au minimum `logementId`, `dateDebut` et `dateFin`. Contract relit `GET /api/logements/{id}` via la Gateway locale ou `HOUSING_URL` (origine du service sans chemin). Les valeurs envoyées par le formulaire sont comparées à l'annonce. Un dépôt absent vaut zéro pour le bail. Le bail conserve les données à la création, sans réserver automatiquement le logement. Les anciens baux restent consultables.
+
+## Stripe Checkout en test
+
+Installer Stripe CLI, Maven et Java 17. Copier stripe.local.example en stripe.local et renseigner STRIPE_SECRET_KEY avec une clé de test. Garder ce fichier hors de Git. Dans deux terminaux PowerShell distincts, depuis la racine du dépôt, lancer le relais puis le serveur Contract au lieu de SIMULATION.
+
+```powershell
+./Backend/microservices/Contract/stripe-test.ps1
+./Backend/microservices/Contract/stripe-test.ps1 -Serveur
+```
+
+Avec Stripe CLI hors du PATH, ajouter l’option -Stripe suivie du chemin de stripe.exe aux deux commandes. Garder le relais ouvert pour recevoir les confirmations après fermeture du navigateur. Le serveur vérifie la signature puis interroge Stripe avant de générer le reçu. Une carte refusée laisse la session ouverte pour réessayer. Une expiration entraîne un échec. Le paiement en euros emploie un taux fictif de 3,400 DT par euro. Aucun débit réel.
+
+Avec Docker Compose, définir PAYMENT_MODE=STRIPE, STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET dans l’environnement du service. Pour une URL publique de test, utiliser le secret propre au point de terminaison POST /api/paiements/stripe/webhook. Les événements attendus sont checkout.session.completed et checkout.session.expired.
 
 ## Modes et tests
 

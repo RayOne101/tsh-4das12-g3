@@ -86,12 +86,21 @@ final class BailPdf {
         montant(240, "LOYER MENSUEL", bail.getLoyerMensuel().setScale(3).toPlainString() + " TND");
         montant(400, "DÉPÔT DE GARANTIE", bail.getDepotGarantie().setScale(3).toPlainString() + " TND");
         article(235, "01", "Parties au contrat");
-        partie(42, "bailleur", "Le bailleur", bail.getProprietaireId());
-        partie(307, "locataire", "Le locataire", bail.getLocataireId());
-        article(433, "02", "Désignation du logement");
-        texte(42, 455, normal, 10, ENCRE, "Le bailleur donne en location au locataire, qui accepte, le logement décrit ci-dessous.");
-        champ("adresseLogement", "Adresse complète, étage et numéro du logement", 42, 477, 511);
-        champ("description", "Type de bien, pièces, mobilier et dépendances", 42, 521, 511);
+        partie(42, "bailleur", "Le bailleur", bail.getProprietaireId(), bail.getNomProprietaire(), bail.getTelephoneProprietaire());
+        partie(307, "locataire", "Le locataire", bail.getLocataireId(), bail.getNomLocataire(), bail.getTelephoneLocataire());
+        article(463, "02", "Désignation du logement");
+        champ("adresseLogement", "Adresse complète, étage et numéro du logement", 42, 484, 511);
+        champ("description", "Type de bien, pièces, mobilier et dépendances", 42, 526, 511);
+        if (bail.getAdresseLogement() != null) {
+            preremplir("adresseLogement", bail.getAdresseLogement());
+            String type = switch (bail.getTypeLogement()) {
+                case "APARTMENT" -> "Appartement";
+                case "HOUSE" -> "Maison";
+                case "STUDIO" -> "Studio";
+                default -> "Logement";
+            };
+            preremplir("description", type + " - " + bail.getTitreLogement());
+        }
         texte(42, 565, normal, 8, GRIS, "Référence du logement sur TSH    " + bail.getLogementId());
         article(599, "03", "Durée, loyer et charges");
         texte(42, 621, normal, 10, ENCRE, "Le bail est conclu pour la période indiquée ci-dessus. Le locataire s'engage à régler le loyer");
@@ -102,12 +111,15 @@ final class BailPdf {
         texte(42, 768, normal, 9, GRIS, "Compléter les deux pages et les imprimer. Attendre d'être devant l'agent municipal pour signer.");
     }
 
-    private void partie(int x, String cle, String role, UUID id) throws IOException {
+    private void partie(int x, String cle, String role, UUID id, String nom, String telephone) throws IOException {
         texte(x, 260, gras, 11, ENCRE, role);
         champ(cle + "Nom", "Nom et prénom", x, 279, 246);
         champ(cle + "Identite", "Pièce d'identité (type et numéro)", x, 319, 246);
         champ(cle + "Adresse", "Adresse de correspondance", x, 359, 246);
-        texte(x, 401, normal, 8, GRIS, "Compte TSH    " + id);
+        champ(cle + "Telephone", "Téléphone", x, 399, 246);
+        if (nom != null) preremplir(cle + "Nom", nom);
+        if (telephone != null) preremplir(cle + "Telephone", telephone);
+        texte(x, 437, normal, 8, GRIS, "Compte TSH    " + id);
     }
 
     private void engagements() throws IOException {
@@ -179,6 +191,21 @@ final class BailPdf {
         widget.setPrinted(true);
         page.getAnnotations().add(widget);
         champ.setValue("");
+    }
+
+    private void preremplir(String nom, String valeur) throws IOException {
+        var champ = (PDTextField) formulaire.getField(nom);
+        String contenu = valeur.replaceAll("\\s+", " ").trim();
+        champ.setMaxLen(Math.max(champ.getMaxLen(), contenu.length()));
+        champ.setMultiline(contenu.length() > 100);
+        try {
+            champ.setValue(contenu);
+        } catch (IllegalArgumentException ex) {
+            // Les lecteurs PDF peuvent afficher les caractères absents d'Helvetica.
+            champ.getCOSObject().setString(COSName.V, contenu);
+            champ.getWidgets().get(0).getCOSObject().removeItem(COSName.AP);
+            formulaire.setNeedAppearances(true);
+        }
     }
 
     private void texte(float x, float y, PDType1Font police, float taille, Color couleur, String valeur) throws IOException {

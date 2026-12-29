@@ -70,6 +70,7 @@ export function ColocationConnected() {
   const [filters, setFilters] = useState(NO_FILTERS)
   const [profileOpen, setProfileOpen] = useState(false)
   const [listingOpen, setListingOpen] = useState(false)
+  const [editing, setEditing] = useState<AnnonceColoc | null>(null)
   const [target, setTarget] = useState<AnnonceColoc | null>(null)
   const requestId = useRef(0)
   const timer = useRef<number>()
@@ -316,6 +317,7 @@ export function ColocationConnected() {
                   <MyColocationListings
                     annonces={data.mesAnnonces}
                     onCreate={() => setListingOpen(true)}
+                    onEdit={setEditing}
                     onChanged={reloadAfterChange}
                   />
                 )}
@@ -336,10 +338,15 @@ export function ColocationConnected() {
         }}
       />
       <ColocationListingModal
-        open={listingOpen}
-        onClose={() => setListingOpen(false)}
-        onCreated={() => {
+        open={listingOpen || Boolean(editing)}
+        annonce={editing}
+        onClose={() => {
           setListingOpen(false)
+          setEditing(null)
+        }}
+        onSaved={() => {
+          setListingOpen(false)
+          setEditing(null)
           setTab('mes-annonces')
           reloadAfterChange()
         }}

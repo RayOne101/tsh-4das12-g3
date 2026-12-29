@@ -31,6 +31,9 @@ public class DemandeColocationResponseDTO {
     /** UUID de l'émetteur de la demande (extrait du JWT). */
     private UUID demandeurId;
 
+    /** Nom du demandeur, ou null s'il n'est pas connu. */
+    private String demandeurNom;
+
     /** UUID du destinataire de la demande. */
     private UUID cibleId;
 

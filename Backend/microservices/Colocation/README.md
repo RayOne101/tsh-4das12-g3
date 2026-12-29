@@ -23,6 +23,8 @@ les deux utilisent le port 8764.
 |---|---|---|
 | POST / GET | `/api/colocations/annonces` | Publier / lister les annonces actives |
 | GET | `/api/colocations/annonces/{id}` | Consulter une annonce |
+| PUT | `/api/colocations/annonces/{id}` | Modifier son annonce |
+| DELETE | `/api/colocations/annonces/{id}` | Supprimer son annonce (409 si elle a déjà reçu une demande) |
 | GET | `/api/colocations/annonces/me` | Lister ses propres annonces, tous statuts |
 | PATCH | `/api/colocations/annonces/{id}/statut` | `{"statut": "SUSPENDUE"}`, `ACTIVE` ou `CLOTUREE` (définitif) |
 | POST / GET | `/api/colocations/demandes` | Envoyer / lister ses demandes |
@@ -43,9 +45,15 @@ Score sur 100 : budget 35, ville 25, établissement 20, préférences 20 (tabac,
 
 Les suggestions sont recalculées après chaque publication d'annonce, changement de profil ou de demande.
 
+## Appel synchrone (OpenFeign)
+
+À l'envoi d'une demande, Colocation appelle `GET /api/utilisateurs/me` du microservice `User`, trouvé par son nom
+dans Eureka, pour enregistrer le nom du demandeur. Le jeton de l'utilisateur est transmis. Si User ne répond pas
+en 2 secondes, la demande est quand même enregistrée, sans nom.
+
 ## Événements Kafka
 
-Topic `colocation.events`, messages JSON. Le champ `type` vaut `ANNONCE_PUBLIEE`, `ANNONCE_STATUT_CHANGE`, `DEMANDE_RECUE`,
+Topic `colocation.events`, messages JSON. Le champ `type` vaut `ANNONCE_PUBLIEE`, `ANNONCE_MODIFIEE`, `ANNONCE_SUPPRIMEE`, `ANNONCE_STATUT_CHANGE`, `DEMANDE_RECUE`,
 `DEMANDE_STATUT_CHANGE` ou `PROFIL_MODIFIE`. MS-Communication consomme ce topic avec son propre `groupId`
 et notifie l'utilisateur `destinataireId` (s'il est renseigné) ; `evenementId` permet d'écarter les doublons.
 

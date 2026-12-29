@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Loader2, Pause, Play, Plus, Users, X } from 'lucide-react'
+import { Loader2, Pause, Pencil, Play, Plus, Trash2, Users, X } from 'lucide-react'
 import { EmptyState, Pill } from '@/components/ui'
 import {
+  deleteAnnonceColoc,
   STATUT_ANNONCE_META,
   TYPE_ANNONCE_LABELS,
   updateStatutAnnonceColoc,
@@ -17,14 +18,16 @@ const DONE: Record<StatutAnnonce, string> = {
   CLOTUREE: 'Annonce clôturée',
 }
 
-/** Annonces de l'utilisateur : pause, remise en ligne et clôture. */
+/** Annonces de l'utilisateur : modification, pause, clôture et suppression. */
 export function MyColocationListings({
   annonces,
   onCreate,
+  onEdit,
   onChanged,
 }: {
   annonces: AnnonceColoc[]
   onCreate: () => void
+  onEdit: (annonce: AnnonceColoc) => void
   onChanged: () => void
 }) {
   const { toast } = useToast()
@@ -40,6 +43,20 @@ export function MyColocationListings({
       toast(DONE[statut], 'info')
     } catch (error) {
       toast(error instanceof Error ? error.message : "Impossible de modifier l'annonce", 'error')
+    } finally {
+      setBusyId(null)
+      onChanged()
+    }
+  }
+
+  const remove = async (annonce: AnnonceColoc) => {
+    if (!window.confirm(`Supprimer « ${annonce.titre} » définitivement ?`)) return
+    setBusyId(annonce.id)
+    try {
+      await deleteAnnonceColoc(annonce.id)
+      toast('Annonce supprimée', 'info')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Impossible de supprimer l'annonce", 'error')
     } finally {
       setBusyId(null)
       onChanged()
@@ -75,28 +92,36 @@ export function MyColocationListings({
                 {TYPE_ANNONCE_LABELS[annonce.typeAnnonce]}, {annonce.ville}, {TND(annonce.loyer)} / mois
               </p>
             </div>
-            {annonce.statut !== 'CLOTUREE' && (
-              <div className="flex shrink-0 gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => change(annonce, annonce.statut === 'ACTIVE' ? 'SUSPENDUE' : 'ACTIVE')}
-                  className="btn-ghost btn-sm"
-                >
-                  {busy ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : annonce.statut === 'ACTIVE' ? (
-                    <Pause className="size-3.5" />
-                  ) : (
-                    <Play className="size-3.5" />
-                  )}
-                  {annonce.statut === 'ACTIVE' ? 'Mettre en pause' : 'Remettre en ligne'}
-                </button>
-                <button type="button" disabled={busy} onClick={() => change(annonce, 'CLOTUREE')} className="btn-ghost btn-sm">
-                  <X className="size-3.5" /> Clôturer
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap gap-2 sm:justify-end">
+              {annonce.statut !== 'CLOTUREE' && (
+                <>
+                  <button type="button" disabled={busy} onClick={() => onEdit(annonce)} className="btn-ghost btn-sm">
+                    <Pencil className="size-3.5" /> Modifier
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => change(annonce, annonce.statut === 'ACTIVE' ? 'SUSPENDUE' : 'ACTIVE')}
+                    className="btn-ghost btn-sm"
+                  >
+                    {busy ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : annonce.statut === 'ACTIVE' ? (
+                      <Pause className="size-3.5" />
+                    ) : (
+                      <Play className="size-3.5" />
+                    )}
+                    {annonce.statut === 'ACTIVE' ? 'Mettre en pause' : 'Remettre en ligne'}
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => change(annonce, 'CLOTUREE')} className="btn-ghost btn-sm">
+                    <X className="size-3.5" /> Clôturer
+                  </button>
+                </>
+              )}
+              <button type="button" disabled={busy} onClick={() => remove(annonce)} className="btn-ghost btn-sm">
+                <Trash2 className="size-3.5" /> Supprimer
+              </button>
+            </div>
           </li>
         )
       })}

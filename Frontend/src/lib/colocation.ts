@@ -41,6 +41,8 @@ export interface DemandeColoc {
   id: string
   statut: StatutDemandeColoc
   demandeurId: string
+  /** Absent si le service User ne répondait pas à la création. */
+  demandeurNom: string | null
   cibleId: string
   annonceId: string
   message: string
@@ -92,6 +94,14 @@ export function getAnnonceColoc(id: string) {
 
 export function createAnnonceColoc(body: AnnonceColocPayload) {
   return apiFetch<AnnonceColoc>('/colocations/annonces', jsonRequest('POST', body))
+}
+
+export function updateAnnonceColoc(id: string, body: AnnonceColocPayload) {
+  return apiFetch<AnnonceColoc>(`/colocations/annonces/${id}`, jsonRequest('PUT', body))
+}
+
+export function deleteAnnonceColoc(id: string) {
+  return apiFetch<void>(`/colocations/annonces/${id}`, { method: 'DELETE' })
 }
 
 export function updateStatutAnnonceColoc(id: string, statut: StatutAnnonce) {

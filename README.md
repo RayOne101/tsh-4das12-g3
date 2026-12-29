@@ -272,6 +272,8 @@ l'origine publique du site (sans chemin ni slash final). Le workflow CD accepte 
 cette valeur comme variable GitHub `KEYCLOAK_PUBLIC_URL` ou comme entrée du lancement manuel.
 Le workflow utilise cette même origine HTTPS pour les URLs publiques des fichiers MinIO
 (photos et médias servis par le proxy frontal).
+Les écrans Keycloak de connexion, récupération et changement de mot de passe utilisent
+le thème TSH en français, défini dans `Backend/infrastructure/keycloak/themes/tsh`.
 
 ---
 

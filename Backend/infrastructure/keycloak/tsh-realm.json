@@ -8,6 +8,10 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": true,
+  "loginTheme": "tsh",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr"],
+  "defaultLocale": "fr",
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
   "smtpServer": {

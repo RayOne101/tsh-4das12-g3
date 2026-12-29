@@ -119,6 +119,7 @@ services:
       - "8085:8080"
     volumes:
       - ./infrastructure/keycloak/tsh-realm.json:/opt/keycloak/data/import/tsh-realm.json:ro
+      - ./infrastructure/keycloak/themes/tsh:/opt/keycloak/themes/tsh:ro
 
   mailpit:
     image: axllent/mailpit:latest
@@ -144,7 +145,7 @@ services:
       - -c
       - |
         until TOKEN=$$(curl -sf -X POST "http://keycloak:8080/realms/master/protocol/openid-connect/token" -d "grant_type=password" -d "client_id=admin-cli" -d "username=$$KC_ADMIN" -d "password=$$KC_PASS" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p') && [ -n "$$TOKEN" ]; do sleep 3; done
-        curl -sf -X PUT "http://keycloak:8080/admin/realms/tsh" -H "Authorization: Bearer $$TOKEN" -H "Content-Type: application/json" -d '{"resetPasswordAllowed":true,"sslRequired":"external","smtpServer":{"host":"mailpit","port":"1025","from":"noreply@tsh.tn","fromDisplayName":"TSH Platform","ssl":"false","starttls":"false","auth":"false"}}'
+        curl -sf -X PUT "http://keycloak:8080/admin/realms/tsh" -H "Authorization: Bearer $$TOKEN" -H "Content-Type: application/json" -d '{"resetPasswordAllowed":true,"sslRequired":"external","loginTheme":"tsh","internationalizationEnabled":true,"supportedLocales":["fr"],"defaultLocale":"fr","smtpServer":{"host":"mailpit","port":"1025","from":"noreply@tsh.tn","fromDisplayName":"TSH Platform","ssl":"false","starttls":"false","auth":"false"}}'
     restart: "no"
 
   # -------------------------------------------------------------

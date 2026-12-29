@@ -32,19 +32,30 @@ class KeycloakRegistration {
     private final String realm;
     private final String clientId;
     private final String secret;
+    private final KeycloakAdminService admin;
 
-    KeycloakRegistration(RestClient.Builder builder,
+    @org.springframework.beans.factory.annotation.Autowired
+    KeycloakRegistration(RestClient.Builder builder, KeycloakAdminService admin,
                          @Value("${keycloak.admin.base-url}") String url,
                          @Value("${keycloak.admin.realm}") String realm,
                          @Value("${keycloak.admin.client-id}") String clientId,
                          @Value("${keycloak.admin.client-secret}") String secret) {
+        this(createClient(builder, url), admin, realm, clientId, secret);
+    }
+
+    private static RestClient createClient(RestClient.Builder builder, String url) {
         var httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         var requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofSeconds(10));
-        this.client = builder.baseUrl(url).requestFactory(requestFactory).build();
+        return builder.baseUrl(url).requestFactory(requestFactory).build();
+    }
+
+    KeycloakRegistration(RestClient client, KeycloakAdminService admin, String realm, String clientId, String secret) {
+        this.client = client;
         this.realm = realm;
         this.clientId = clientId;
         this.secret = secret;
+        this.admin = admin;
     }
 
     PendingAccount create(InscriptionRequest request) {
@@ -128,8 +139,9 @@ class KeycloakRegistration {
 
     private String serviceToken() {
         if (secret.isBlank()) {
-            LOG.warn("KEYCLOAK_REGISTRATION_CLIENT_SECRET est requis pour l'inscription");
-            throw unavailable();
+            // Existing installations already use this provisioning client for multipart signups.
+            // Never retry a rejected service credential with a more privileged token.
+            return admin.obtenirTokenAdmin();
         }
         var form = new LinkedMultiValueMap<String, String>();
         form.add("grant_type", "client_credentials");

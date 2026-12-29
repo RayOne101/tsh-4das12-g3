@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check service wiring
+        run: node Backend/check-wiring.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -19,7 +21,7 @@ jobs:
           cache: maven
       - name: Build and test
         working-directory: Backend
-        run: mvn -B verify
+        run: mvn -B -U verify
 
   frontend:
     name: Frontend (Vite)

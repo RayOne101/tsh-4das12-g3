@@ -54,6 +54,9 @@ export function ColocationRequests({
               {annonce.ville}, {TND(annonce.loyer)} / mois
             </p>
           )}
+          {received && (
+            <p className="mt-2 text-[12.5px] font-semibold">De {demande.demandeurNom ?? 'Étudiant TSH'}</p>
+          )}
           <p className="mt-2 whitespace-pre-line break-words text-[13px] leading-relaxed text-ink-soft">
             {demande.message}
           </p>

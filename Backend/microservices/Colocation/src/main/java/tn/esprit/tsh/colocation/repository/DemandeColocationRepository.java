@@ -37,6 +37,9 @@ public interface DemandeColocationRepository extends JpaRepository<DemandeColoca
     /** Retourne les demandes dont l'utilisateur est l'émetteur ou le destinataire. */
     List<DemandeColocation> findByDemandeurIdOrCibleId(UUID demandeurId, UUID cibleId);
 
+    /** Indique si l'annonce a déjà reçu au moins une demande, quel que soit son statut. */
+    boolean existsByAnnonceId(UUID annonceId);
+
     /**
      * Indique si une demande EN_ATTENTE existe déjà pour un demandeur et une annonce donnés.
      *

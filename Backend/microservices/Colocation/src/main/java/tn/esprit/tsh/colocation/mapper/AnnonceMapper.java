@@ -31,14 +31,19 @@ public class AnnonceMapper {
      */
     public static Annonce toEntity(AnnonceRequestDTO dto, UUID utilisateurId) {
         Annonce annonce = new Annonce();
+        mettreAJour(annonce, dto);
+        annonce.setStatut(StatutAnnonce.ACTIVE);
+        annonce.setUtilisateurId(utilisateurId);
+        return annonce;
+    }
+
+    /** Copie les champs modifiables par le client ; le statut et le propriétaire ne changent pas. */
+    public static void mettreAJour(Annonce annonce, AnnonceRequestDTO dto) {
         annonce.setTitre(dto.getTitre());
         annonce.setVille(dto.getVille());
         annonce.setLoyer(dto.getLoyer());
         annonce.setMeuble(Boolean.TRUE.equals(dto.getMeuble()));
         annonce.setTypeAnnonce(dto.getTypeAnnonce());
-        annonce.setStatut(StatutAnnonce.ACTIVE);
-        annonce.setUtilisateurId(utilisateurId);
-        return annonce;
     }
 
     /**

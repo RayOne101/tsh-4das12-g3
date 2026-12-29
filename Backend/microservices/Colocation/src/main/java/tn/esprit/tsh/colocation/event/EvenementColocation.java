@@ -28,6 +28,14 @@ public record EvenementColocation(UUID evenementId, TypeEvenement type, int vers
         return creer(TypeEvenement.ANNONCE_PUBLIEE, annonce.getUtilisateurId(), null, annonce.getId(), null, null);
     }
 
+    public static EvenementColocation annonceModifiee(Annonce annonce) {
+        return creer(TypeEvenement.ANNONCE_MODIFIEE, annonce.getUtilisateurId(), null, annonce.getId(), null, null);
+    }
+
+    public static EvenementColocation annonceSupprimee(Annonce annonce) {
+        return creer(TypeEvenement.ANNONCE_SUPPRIMEE, annonce.getUtilisateurId(), null, annonce.getId(), null, null);
+    }
+
     public static EvenementColocation annonceStatutChange(Annonce annonce) {
         return creer(TypeEvenement.ANNONCE_STATUT_CHANGE, annonce.getUtilisateurId(), null, annonce.getId(), null, null);
     }

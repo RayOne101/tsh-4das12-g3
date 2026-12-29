@@ -26,13 +26,16 @@ public class DemandeColocationServiceImpl implements IDemandeColocationService {
     private final DemandeColocationRepository demandeRepository;
     private final AnnonceRepository annonceRepository;
     private final ApplicationEventPublisher evenements;
+    private final AnnuaireUtilisateurs annuaire;
 
     public DemandeColocationServiceImpl(DemandeColocationRepository demandeRepository,
                                         AnnonceRepository annonceRepository,
-                                        ApplicationEventPublisher evenements) {
+                                        ApplicationEventPublisher evenements,
+                                        AnnuaireUtilisateurs annuaire) {
         this.demandeRepository = demandeRepository;
         this.annonceRepository = annonceRepository;
         this.evenements = evenements;
+        this.annuaire = annuaire;
     }
 
     @Override
@@ -54,6 +57,7 @@ public class DemandeColocationServiceImpl implements IDemandeColocationService {
             throw new BusinessRuleException("Une demande est deja en attente pour cette annonce");
         }
         DemandeColocation demande = DemandeColocationMapper.toEntity(dto, demandeurId);
+        demande.setDemandeurNom(annuaire.nomUtilisateurConnecte());
         DemandeColocation sauvegardee = demandeRepository.save(demande);
         evenements.publishEvent(EvenementColocation.demandeRecue(sauvegardee));
         return DemandeColocationMapper.toResponseDTO(sauvegardee);

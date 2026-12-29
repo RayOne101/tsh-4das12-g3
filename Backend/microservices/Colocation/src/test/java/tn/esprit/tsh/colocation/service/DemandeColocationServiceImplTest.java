@@ -1,10 +1,13 @@
 package tn.esprit.tsh.colocation.service;
 
+import feign.FeignException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
+import tn.esprit.tsh.colocation.client.ProfilUtilisateur;
+import tn.esprit.tsh.colocation.client.UserClient;
 import tn.esprit.tsh.colocation.dto.DemandeColocationRequestDTO;
 import tn.esprit.tsh.colocation.entity.Annonce;
 import tn.esprit.tsh.colocation.entity.DemandeColocation;
@@ -20,6 +23,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -33,9 +37,10 @@ class DemandeColocationServiceImplTest {
     private final UUID cible = UUID.randomUUID();
     private final DemandeColocationRepository demandes = mock(DemandeColocationRepository.class);
     private final AnnonceRepository annonces = mock(AnnonceRepository.class);
+    private final UserClient userClient = mock(UserClient.class);
     private final ApplicationEventPublisher evenements = mock(ApplicationEventPublisher.class);
     private final DemandeColocationServiceImpl service =
-            new DemandeColocationServiceImpl(demandes, annonces, evenements);
+            new DemandeColocationServiceImpl(demandes, annonces, evenements, new AnnuaireUtilisateurs(userClient));
     private Annonce annonce;
     private DemandeColocation demande;
 
@@ -62,6 +67,19 @@ class DemandeColocationServiceImplTest {
         EvenementColocation evenement = evenementPublie();
         assertEquals(TypeEvenement.DEMANDE_RECUE, evenement.type());
         assertEquals(cible, evenement.destinataireId());
+    }
+
+    @Test
+    void creerDemandeEnregistreLeNomDuDemandeur() {
+        when(userClient.getMonProfil()).thenReturn(new ProfilUtilisateur("Etudiant A"));
+        assertEquals("Etudiant A", service.creerDemande(requete(), demandeur).getDemandeurNom());
+    }
+
+    @Test
+    void unePanneDeUserNEmpechePasLaDemande() {
+        when(userClient.getMonProfil()).thenThrow(mock(FeignException.class));
+        assertNull(service.creerDemande(requete(), demandeur).getDemandeurNom());
+        verify(demandes).save(any());
     }
 
     @Test

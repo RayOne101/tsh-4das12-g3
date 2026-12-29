@@ -1,21 +1,34 @@
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Modal } from '@/components/Modal'
-import { createAnnonceColoc, type TypeAnnonce } from '@/lib/colocation'
+import { createAnnonceColoc, updateAnnonceColoc, type AnnonceColoc, type TypeAnnonce } from '@/lib/colocation'
 import { GOUVERNORATS_TUNISIE } from '@/lib/marketplace'
 import { useToast } from '@/lib/toast'
 
 const EMPTY = { titre: '', ville: '', loyer: '', meuble: false, type: 'PROPOSE_LOGEMENT' as TypeAnnonce }
 
-/** Publication d'une annonce de colocation. */
+function toForm(annonce: AnnonceColoc | null) {
+  if (!annonce) return EMPTY
+  return {
+    titre: annonce.titre,
+    ville: annonce.ville,
+    loyer: String(annonce.loyer),
+    meuble: Boolean(annonce.meuble),
+    type: annonce.typeAnnonce,
+  }
+}
+
+/** Publication d'une annonce de colocation, ou modification si `annonce` est fournie. */
 export function ColocationListingModal({
   open,
+  annonce = null,
   onClose,
-  onCreated,
+  onSaved,
 }: {
   open: boolean
+  annonce?: AnnonceColoc | null
   onClose: () => void
-  onCreated: () => void
+  onSaved: () => void
 }) {
   const { toast } = useToast()
   const [form, setForm] = useState(EMPTY)
@@ -23,31 +36,33 @@ export function ColocationListingModal({
   const propose = form.type === 'PROPOSE_LOGEMENT'
 
   useEffect(() => {
-    if (open) setForm(EMPTY)
-  }, [open])
+    if (open) setForm(toForm(annonce))
+  }, [open, annonce])
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setSaving(true)
     try {
-      await createAnnonceColoc({
+      const body = {
         titre: form.titre.trim(),
         ville: form.ville,
         loyer: Number(form.loyer),
         meuble: propose && form.meuble,
         typeAnnonce: form.type,
-      })
-      toast('Annonce publiée')
-      onCreated()
+      }
+      if (annonce) await updateAnnonceColoc(annonce.id, body)
+      else await createAnnonceColoc(body)
+      toast(annonce ? 'Annonce modifiée' : 'Annonce publiée')
+      onSaved()
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Impossible de publier l'annonce", 'error')
+      toast(error instanceof Error ? error.message : "Impossible d'enregistrer l'annonce", 'error')
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Publier une annonce" closeDisabled={saving}>
+    <Modal open={open} onClose={onClose} title={annonce ? "Modifier l'annonce" : 'Publier une annonce'} closeDisabled={saving}>
       <form onSubmit={submit} className="space-y-4">
         <label className="block">
           <span className="field-label">Tu veux *</span>
@@ -83,6 +98,7 @@ export function ColocationListingModal({
               className="field"
             >
               <option value="">Choisir une ville</option>
+              {form.ville && !GOUVERNORATS_TUNISIE.includes(form.ville) && <option>{form.ville}</option>}
               {GOUVERNORATS_TUNISIE.map((ville) => (
                 <option key={ville}>{ville}</option>
               ))}
@@ -115,7 +131,7 @@ export function ColocationListingModal({
         )}
         <button type="submit" disabled={saving} className="btn-primary w-full">
           {saving && <Loader2 className="size-4 animate-spin" />}
-          Publier l'annonce
+          {annonce ? 'Enregistrer' : "Publier l'annonce"}
         </button>
       </form>
     </Modal>

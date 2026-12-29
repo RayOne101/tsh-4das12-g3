@@ -24,6 +24,12 @@ public interface IAnnonceService {
     /** Retourne les annonces d'un utilisateur donné. */
     List<AnnonceResponseDTO> listerParUtilisateur(UUID utilisateurId);
 
+    /** Modifie une annonce de l'utilisateur. Une annonce CLOTUREE ne change plus. */
+    AnnonceResponseDTO modifierAnnonce(UUID id, AnnonceRequestDTO dto, UUID utilisateurId);
+
+    /** Supprime une annonce de l'utilisateur, sauf si elle a deja recu une demande. */
+    void supprimerAnnonce(UUID id, UUID utilisateurId);
+
     /** Change le statut d'une annonce de l'utilisateur. Une annonce CLOTUREE ne change plus. */
     AnnonceResponseDTO changerStatut(UUID id, StatutAnnonce statut, UUID utilisateurId);
 }

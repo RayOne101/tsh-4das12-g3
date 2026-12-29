@@ -27,6 +27,7 @@ public class DemandeColocationMapper {
         dto.setId(demande.getId());
         dto.setAnnonceId(demande.getAnnonceId());
         dto.setDemandeurId(demande.getDemandeurId());
+        dto.setDemandeurNom(demande.getDemandeurNom());
         dto.setCibleId(demande.getCibleId());
         dto.setMessage(demande.getMessage());
         dto.setStatut(demande.getStatut());

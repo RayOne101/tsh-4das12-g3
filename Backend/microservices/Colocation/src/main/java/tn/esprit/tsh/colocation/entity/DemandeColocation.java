@@ -57,6 +57,12 @@ public class DemandeColocation {
     private UUID demandeurId;
 
     /**
+     * Nom du demandeur, lu dans le microservice User à la création.
+     * {@code null} si ce microservice était indisponible.
+     */
+    private String demandeurNom;
+
+    /**
      * UUID de l'utilisateur destinataire de la demande.
      * Référence simple vers le microservice User, sans relation JPA.
      */

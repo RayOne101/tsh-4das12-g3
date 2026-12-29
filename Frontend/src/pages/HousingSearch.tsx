@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   ArrowUpRight,
@@ -14,16 +14,17 @@ import {
   X,
 } from 'lucide-react'
 import { ListingCard } from '@/components/ListingCard'
+import { AnnoncesBail } from '@/components/LogementsBail'
+import { USE_MOCKS } from '@/lib/api'
 import { ButtonLink } from '@/components/ButtonLink'
 import { EmptyState, Skeleton } from '@/components/ui'
 import { MyListingsInline } from '@/components/MyListingsInline'
-import { TND, type Listing, type ListingKind } from '@/lib/data'
+import { listings, TND, type ListingKind } from '@/lib/data'
 import { useAuth } from '@/lib/auth'
-import { USE_MOCKS } from '@/lib/api'
 import { useFavorites } from '@/lib/favorites'
-import { useHousingListings } from '@/lib/housing'
 import { cn } from '@/lib/utils'
 
+const cities = ['Toutes', 'Tunis', 'La Marsa', 'Ariana', 'Sousse', 'Monastir', 'Sfax']
 const types: { label: string; value: ListingKind }[] = [
   { label: 'Appartement', value: 'appartement' },
   { label: 'Studio', value: 'studio' },
@@ -42,10 +43,8 @@ export function HousingSearch() {
   const [params, setParams] = useSearchParams()
   const { isAuthenticated } = useAuth()
   const { favorites, toggleFavorite, isFavorite } = useFavorites()
-  const { listings, loading, error } = useHousingListings()
-  const cities = ['Toutes', ...Array.from(new Set(listings.map((listing) => listing.city))).sort()]
-  const favoriteCount = listings.filter((listing) => favorites.includes(listing.id)).length
   const [onlyFavorites, setOnlyFavorites] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [myListingsOpen, setMyListingsOpen] = useState(false)
   const [city, setCity] = useState(params.get('ville') ?? 'Toutes')
   const [type, setType] = useState<string>(params.get('type') ?? 'Tous')
@@ -55,6 +54,11 @@ export function HousingSearch() {
   const [view, setView] = useState<'grid' | 'map'>('grid')
   const [cols, setCols] = useState<2 | 3 | 4>(2)
   const [filtersOpen, setFiltersOpen] = useState(false)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLoading(false), 550)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   const results = useMemo(() => {
     let items = listings.filter((listing) => {
@@ -74,7 +78,7 @@ export function HousingSearch() {
     if (sort === 'Prix décroissant') items = [...items].sort((a, b) => b.price - a.price)
     if (sort === 'Mieux notés') items = [...items].sort((a, b) => b.rating - a.rating)
     return items
-  }, [listings, city, type, budget, selectedAmenities, sort, onlyFavorites, favorites])
+  }, [city, type, budget, selectedAmenities, sort, onlyFavorites, favorites])
 
   const reset = () => {
     setCity('Toutes')
@@ -107,7 +111,7 @@ export function HousingSearch() {
             Mes favoris
           </span>
           <span className={cn('rounded-full px-2 py-0.5 text-[10.5px] font-bold shadow-xs', onlyFavorites ? 'bg-rust text-white' : 'bg-white text-ink-soft')}>
-            {favoriteCount}
+            {favorites.length}
           </span>
           <input
             type="checkbox"
@@ -223,10 +227,17 @@ export function HousingSearch() {
           <h1 className="display text-[clamp(2.2rem,4.6vw,3.8rem)]">
             Trouve ta prochaine <span className="font-serif italic text-clay-deep">adresse.</span>
           </h1>
+          {!USE_MOCKS && isAuthenticated && (
+            <div className="mt-6">
+              <h2 className="mb-3 text-lg font-semibold">Annonces publiées · Location et bail</h2>
+              <AnnoncesBail />
+            </div>
+          )}
         </div>
       </section>
 
       <section className="mx-auto w-full max-w-[88rem] px-5 py-8 sm:px-8 lg:px-12">
+        {!USE_MOCKS && <h2 className="mb-4 text-lg font-semibold">Logements disponibles</h2>}
         <div className="grid gap-8 md:grid-cols-[16rem_1fr] lg:grid-cols-[17rem_1fr]">
           <aside className="hidden md:block">
             <div className="sticky top-24 rounded-[1.6rem] border border-ink/[0.06] bg-white p-5">
@@ -251,13 +262,7 @@ export function HousingSearch() {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               {/* Left side: Mes annonces + Filter tags */}
               <div className="flex flex-wrap items-center gap-2">
-                {isAuthenticated && !USE_MOCKS && (
-                  <ButtonLink to="/app/annonces" variant="ghost" className="btn-sm">
-                    <User className="size-3.5" />
-                    Mes annonces
-                  </ButtonLink>
-                )}
-                {isAuthenticated && USE_MOCKS && (
+                {isAuthenticated && (
                   <button
                     type="button"
                     onClick={() => setMyListingsOpen((v) => !v)}
@@ -378,18 +383,6 @@ export function HousingSearch() {
                   </div>
                 ))}
               </div>
-            ) : error ? (
-              <EmptyState
-                icon={<SearchX className="size-6" />}
-                title={error}
-                description="Réessaie dans un instant."
-              />
-            ) : listings.length === 0 ? (
-              <EmptyState
-                icon={<SearchX className="size-6" />}
-                title="Aucun logement publié"
-                description="Les annonces publiées par les propriétaires s’afficheront ici."
-              />
             ) : results.length === 0 ? (
               <EmptyState
                 icon={<SearchX className="size-6" />}
@@ -529,7 +522,7 @@ function FilterTag({ label, onClear }: { label: string; onClear: () => void }) {
   )
 }
 
-function MapPreview({ listings: items }: { listings: Listing[] }) {
+function MapPreview({ listings: items }: { listings: typeof listings }) {
   return (
     <div className="relative min-h-[28rem] overflow-hidden rounded-[1.75rem] border border-ink/[0.07] bg-[#e8e1d4]">
       <svg className="absolute inset-0 size-full" viewBox="0 0 600 500" aria-hidden="true">

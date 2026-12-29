@@ -65,9 +65,9 @@ public class ContratController {
     }
 
     @PostMapping("/{id}/generer-pdf")
-    @Operation(summary = "Generer et archiver le contrat de bail PDF sur MinIO")
+    @Operation(summary = "Approuver le bail en tant que propriétaire et archiver le PDF")
     @ApiResponse(responseCode = "200", description = "PDF genere et archive")
-    @ApiResponse(responseCode = "fro", description = "Contrat introuvable")
+    @ApiResponse(responseCode = "404", description = "Contrat introuvable")
     public ResponseEntity<ContratResponse> genererPdf(@AuthenticationPrincipal Jwt jwt,
                                                       @PathVariable UUID id) {
         return ResponseEntity.ok(contratService.genererEtArchiverPdf(
@@ -75,6 +75,16 @@ public class ContratController {
                 JwtUserHelper.extractUserId(jwt),
                 JwtUserHelper.isAdmin(jwt)
         ));
+    }
+
+    @PostMapping("/{id}/resilier")
+    public ContratResponse resilier(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return contratService.terminer(id, JwtUserHelper.extractUserId(jwt), false);
+    }
+
+    @PostMapping("/{id}/cloturer")
+    public ContratResponse cloturer(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return contratService.terminer(id, JwtUserHelper.extractUserId(jwt), true);
     }
 
     @GetMapping(value = "/{id}/document", produces = MediaType.APPLICATION_PDF_VALUE)

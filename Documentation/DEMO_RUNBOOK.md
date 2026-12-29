@@ -58,7 +58,7 @@ npm run dev
 
 ### Scenario 1 : Authentification et Securite JWT (Keycloak)
 1. Ouvrez `http://localhost:5173/connexion`.
-2. Connectez-vous avec un compte etudiant (ex: `etudiant@tsh.tn` / `etudiant123`).
+2. Connectez-vous avec un compte étudiant de démonstration créé avant la soutenance.
 3. Montrez au jury :
    - L'echange de tokens OAuth2/OIDC.
    - Le stockage du JWT dans le frontend (session).
@@ -77,8 +77,8 @@ npm run dev
 ### Scenario 3 : Communication asynchrone par evenements (Apache Kafka)
 1. Modifiez une information du profil (par exemple le nom ou le telephone) et validez.
 2. Montrez dans la console IntelliJ du microservice User :
-   - La publication de l'evenement : `Evenement Kafka publie sur le topic 'user-events' : USER_UPDATED:etudiant@tsh.tn`.
-   - La consommation immediate par le consommateur : `[KAFKA CONSUMER] Evenement recu du topic 'user-events' : USER_UPDATED:etudiant@tsh.tn`.
+   - La publication de l'événement `USER_UPDATED:<e-mail du compte de démonstration>`.
+   - Sa consommation immédiate par le service Communication.
 3. Ouvrez le dashboard Kafka UI (`http://localhost:8088`) :
    - Montrez le topic `user-events`.
    - Montrez le message avec sa cle, sa partition et son horodatage.

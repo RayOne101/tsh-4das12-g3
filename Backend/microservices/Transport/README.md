@@ -30,7 +30,7 @@ sur le port `8766`. Les deux services utilisent `KAFKA_BOOTSTRAP_SERVERS`
 `http://localhost:8762`, et `COMMUNICATION_DB_URL` change la base du consommateur.
 
 Pour vérifier la réception côté Communication après la création d’une demande
-ou d’un devis, interrogez son journal dans PostgreSQL (`tsh_users` par défaut).
+ou d’un devis, interrogez son journal dans PostgreSQL (`tsh_communication` par défaut).
 
 ```sql
 SELECT event_id, event_type, occurred_at

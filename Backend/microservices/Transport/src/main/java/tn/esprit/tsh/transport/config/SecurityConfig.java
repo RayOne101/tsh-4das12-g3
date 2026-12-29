@@ -28,6 +28,7 @@ class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        .requestMatchers("/actuator/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/transports/profils", "/api/transports/profils/{id}",
                                 "/api/transports/profils/{id}/creneaux").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/transports/profils").hasAnyRole("PROPRIETAIRE", "TRANSPORTEUR")

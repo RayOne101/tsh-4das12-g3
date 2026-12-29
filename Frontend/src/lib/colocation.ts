@@ -1,47 +1,132 @@
-import { useEffect, useState } from 'react'
-import { apiFetch, USE_MOCKS } from './api'
-import { colocProfiles, type ColocProfile } from './data'
+/** Appels au microservice Colocation (`/api/colocations`) et libellés associés. */
+import { ApiError, apiFetch } from './api'
 
-export type RoommateProfile = Omit<ColocProfile, 'avatar' | 'match'> & {
-  avatar: string | null
-  preferences?: number[]
-  verified?: boolean
-  match?: number
+export type StatutAnnonce = 'ACTIVE' | 'SUSPENDUE' | 'CLOTUREE'
+export type TypeAnnonce = 'PROPOSE_LOGEMENT' | 'CHERCHE_LOGEMENT'
+export type StatutDemandeColoc = 'EN_ATTENTE' | 'ACCEPTEE' | 'REFUSEE' | 'ANNULEE'
+export type RythmeVie = 'LEVE_TOT' | 'COUCHE_TARD' | 'FLEXIBLE'
+export type Ambiance = 'CALME' | 'SOCIABLE' | 'FLEXIBLE'
+
+export interface AnnonceColoc {
+  id: string
+  titre: string
+  ville: string
+  loyer: number
+  statut: StatutAnnonce
+  meuble: boolean | null
+  typeAnnonce: TypeAnnonce
+  utilisateurId: string
 }
 
-export function useRoommateProfiles() {
-  const [profiles, setProfiles] = useState<RoommateProfile[]>(
-    USE_MOCKS ? colocProfiles.map((profile) => ({ ...profile, verified: true })) : [],
+export type AnnonceColocPayload = Pick<AnnonceColoc, 'titre' | 'ville' | 'loyer' | 'meuble' | 'typeAnnonce'>
+
+export interface ProfilColoc {
+  ville: string
+  budgetMax: number
+  etablissement: string | null
+  fumeur: boolean | null
+  animauxAcceptes: boolean | null
+  rythmeVie: RythmeVie | null
+  ambiance: Ambiance | null
+}
+
+export interface SuggestionColoc {
+  annonce: AnnonceColoc
+  score: number
+  criteresCompatibles: string[]
+  dateCalcul: string
+}
+
+export interface DemandeColoc {
+  id: string
+  statut: StatutDemandeColoc
+  demandeurId: string
+  cibleId: string
+  annonceId: string
+  message: string
+}
+
+export const TYPE_ANNONCE_LABELS: Record<TypeAnnonce, string> = {
+  PROPOSE_LOGEMENT: 'Propose un logement',
+  CHERCHE_LOGEMENT: 'Cherche un logement',
+}
+
+export const CRITERE_LABELS: Record<string, string> = {
+  BUDGET: 'Budget',
+  VILLE: 'Même ville',
+  ETABLISSEMENT: 'Même établissement',
+  PREFERENCES: 'Habitudes proches',
+}
+
+export const STATUT_ANNONCE_META: Record<StatutAnnonce, { label: string; tone: 'sage' | 'clay' | 'neutral' }> = {
+  ACTIVE: { label: 'En ligne', tone: 'sage' },
+  SUSPENDUE: { label: 'En pause', tone: 'clay' },
+  CLOTUREE: { label: 'Clôturée', tone: 'neutral' },
+}
+
+export const STATUT_DEMANDE_META: Record<
+  StatutDemandeColoc,
+  { label: string; tone: 'clay' | 'sage' | 'rust' | 'neutral' }
+> = {
+  EN_ATTENTE: { label: 'En attente', tone: 'clay' },
+  ACCEPTEE: { label: 'Acceptée', tone: 'sage' },
+  REFUSEE: { label: 'Refusée', tone: 'rust' },
+  ANNULEE: { label: 'Annulée', tone: 'neutral' },
+}
+
+function jsonRequest(method: string, body: unknown): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+}
+
+export function listAnnoncesColoc() {
+  return apiFetch<AnnonceColoc[]>('/colocations/annonces')
+}
+
+export function listMesAnnoncesColoc() {
+  return apiFetch<AnnonceColoc[]>('/colocations/annonces/me')
+}
+
+export function getAnnonceColoc(id: string) {
+  return apiFetch<AnnonceColoc>(`/colocations/annonces/${id}`)
+}
+
+export function createAnnonceColoc(body: AnnonceColocPayload) {
+  return apiFetch<AnnonceColoc>('/colocations/annonces', jsonRequest('POST', body))
+}
+
+export function updateStatutAnnonceColoc(id: string, statut: StatutAnnonce) {
+  return apiFetch<AnnonceColoc>(`/colocations/annonces/${id}/statut`, jsonRequest('PATCH', { statut }))
+}
+
+/** `null` tant que l'utilisateur n'a pas enregistré ses critères. */
+export async function getProfilColoc(): Promise<ProfilColoc | null> {
+  try {
+    return await apiFetch<ProfilColoc>('/colocations/profil')
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
+}
+
+export function saveProfilColoc(body: ProfilColoc) {
+  return apiFetch<ProfilColoc>('/colocations/profil', jsonRequest('PUT', body))
+}
+
+export function listSuggestionsColoc() {
+  return apiFetch<SuggestionColoc[]>('/colocations/suggestions')
+}
+
+export function listDemandesColoc() {
+  return apiFetch<DemandeColoc[]>('/colocations/demandes')
+}
+
+export function createDemandeColoc(annonce: AnnonceColoc, message: string) {
+  return apiFetch<DemandeColoc>(
+    '/colocations/demandes',
+    jsonRequest('POST', { annonceId: annonce.id, cibleId: annonce.utilisateurId, message }),
   )
-  const [loading, setLoading] = useState(!USE_MOCKS)
-  const [error, setError] = useState(false)
-
-  useEffect(() => {
-    if (USE_MOCKS) return
-
-    const controller = new AbortController()
-    void apiFetch<RoommateProfile[]>('/colocations/profils', { signal: controller.signal }, false)
-      .then((items) => {
-        if (!controller.signal.aborted) setProfiles(items)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError(true)
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-
-    return () => controller.abort()
-  }, [])
-
-  return { profiles, loading, error }
 }
 
-export function roommateScore(profile: RoommateProfile, answers: number[]) {
-  if (!profile.preferences) return profile.match ?? 0
-
-  const budgetBracket = profile.budget <= 450 ? 0 : profile.budget <= 700 ? 1 : 2
-  const preferences = [...profile.preferences, budgetBracket]
-  const difference = preferences.reduce((total, value, index) => total + Math.abs(value - answers[index]), 0)
-  return Math.round((1 - difference / (2 * preferences.length)) * 100)
+export function updateStatutDemandeColoc(id: string, statut: Exclude<StatutDemandeColoc, 'EN_ATTENTE'>) {
+  return apiFetch<DemandeColoc>(`/colocations/demandes/${id}/statut`, jsonRequest('PATCH', { statut }))
 }

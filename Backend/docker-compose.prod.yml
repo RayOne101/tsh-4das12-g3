@@ -1,0 +1,30 @@
+# Production override: pulls pre-built images from GitHub Packages (GHCR)
+# instead of compiling Spring Boot / Maven on the server laptop.
+# Usage:
+#   docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env pull
+#   docker compose -f Backend/docker-compose.yml -f Backend/docker-compose.prod.yml --env-file Backend/.env up -d --no-build
+
+services:
+  eureka:
+    image: ghcr.io/rayone101/tsh-eureka:${IMAGE_TAG:-latest}
+
+  gateway:
+    image: ghcr.io/rayone101/tsh-gateway:${IMAGE_TAG:-latest}
+
+  user:
+    image: ghcr.io/rayone101/tsh-user:${IMAGE_TAG:-latest}
+
+  housing:
+    image: ghcr.io/rayone101/tsh-housing:${IMAGE_TAG:-latest}
+
+  colocation:
+    image: ghcr.io/rayone101/tsh-colocation:${IMAGE_TAG:-latest}
+
+  contract:
+    image: ghcr.io/rayone101/tsh-contract:${IMAGE_TAG:-latest}
+
+  marketplace:
+    image: ghcr.io/rayone101/tsh-marketplace:${IMAGE_TAG:-latest}
+
+  transport:
+    image: ghcr.io/rayone101/tsh-transport:${IMAGE_TAG:-latest}

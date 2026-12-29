@@ -2,8 +2,10 @@ package tn.esprit.tsh.colocation;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:colocation", "eureka.client.enabled=false"})
+@SpringBootTest
+@ActiveProfiles("test")
 class ColocationApplicationTests {
     @Test
     void contextLoads() {

@@ -10,7 +10,12 @@
  *  - `tsh-admin-web` : console d'administration.
  */
 
-const KEYCLOAK_URL = (import.meta.env.VITE_KEYCLOAK_URL ?? '').replace(/\/$/, '')
+const rawKeycloakUrl = (import.meta.env.VITE_KEYCLOAK_URL ?? '').trim()
+export const KEYCLOAK_URL = (
+  rawKeycloakUrl === 'auto' && typeof window !== 'undefined'
+    ? window.location.origin
+    : rawKeycloakUrl
+).replace(/\/$/, '')
 const REALM = import.meta.env.VITE_KEYCLOAK_REALM ?? 'tsh'
 
 export const AUTH_ENABLED = Boolean(KEYCLOAK_URL)
@@ -51,6 +56,38 @@ interface TokenResponse {
   id_token?: string
   refresh_token?: string
   expires_in?: number
+}
+
+export class OidcTokenError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message)
+    this.name = 'OidcTokenError'
+  }
+}
+
+export function signInErrorMessage(error: unknown) {
+  if (error instanceof OidcTokenError) {
+    if (
+      error.status === 403 ||
+      error.code === 'invalid_client' ||
+      error.code === 'unauthorized_client'
+    ) {
+      return "La configuration du client d'authentification est incorrecte. Contacte l'équipe technique."
+    }
+    if (error.status >= 500 || error.code === 'temporarily_unavailable') {
+      return "Le service d'authentification est temporairement indisponible. Réessaie plus tard."
+    }
+    return 'E-mail ou mot de passe incorrect.'
+  }
+
+  if (error instanceof Error && /failed to fetch|networkerror|fetch/i.test(error.message)) {
+    return "Le service d'authentification est injoignable. Réessaie plus tard."
+  }
+  return 'E-mail ou mot de passe incorrect.'
 }
 
 function endpoint(path: string) {
@@ -114,13 +151,15 @@ async function requestTokens(body: Record<string, string>, target: AuthTarget, p
 
   if (!response.ok) {
     let description = `Keycloak ${response.status}`
+    let code: string | undefined
     try {
       const problem = (await response.json()) as { error_description?: string; error?: string }
+      code = problem.error
       description = problem.error_description ?? problem.error ?? description
     } catch {
       // reponse sans corps JSON
     }
-    throw new Error(description)
+    throw new OidcTokenError(description, response.status, code)
   }
 
   const tokens = tokensFrom((await response.json()) as TokenResponse, target, previous)

@@ -24,6 +24,16 @@ public class ContratBail {
     @Column(nullable = false)
     private UUID logementId;
 
+    // Copie à la création du bail. Une modification de l'annonce ne réécrit pas le contrat.
+    private String titreLogement;
+    @Column(length = 550)
+    private String adresseLogement;
+    private String typeLogement;
+    private String nomLocataire;
+    private String nomProprietaire;
+    private String telephoneLocataire;
+    private String telephoneProprietaire;
+
     @Column(nullable = false)
     private UUID locataireId;
 

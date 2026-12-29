@@ -16,6 +16,9 @@ import { StatCard } from '@/components/ui'
 import { contracts as seed, TND, type Contract } from '@/lib/data'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { USE_MOCKS } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
+import { LiveContracts } from './LiveContracts'
 
 const tabs = ['Contrats', 'Paiements', 'Reçus'] as const
 type Tab = (typeof tabs)[number]
@@ -34,6 +37,13 @@ const schedule = [
 ]
 
 export function Contracts() {
+  const { session } = useAuth()
+  if (USE_MOCKS) return <DemoContracts />
+  if (!session?.subject) return <p role="alert">Connecte-toi avec Keycloak pour accéder à tes baux.</p>
+  return <LiveContracts key={session.subject} subject={session.subject} />
+}
+
+function DemoContracts() {
   const { toast } = useToast()
   const [tab, setTab] = useState<Tab>('Contrats')
   const [contracts, setContracts] = useState(seed)
@@ -41,7 +51,7 @@ export function Contracts() {
   const sign = (id: string) => {
     setContracts((current) =>
       current.map((contract) =>
-        contract.id === id ? { ...contract, status: 'Actif', paid: true } : contract,
+        contract.id === id ? { ...contract, status: 'Actif' } : contract,
       ),
     )
     toast('Contrat signé — une copie PDF est disponible', 'success')

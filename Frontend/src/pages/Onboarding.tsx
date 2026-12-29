@@ -122,12 +122,15 @@ export function Onboarding() {
 
   const totalSteps = 2
 
+  const isPhoneValid = form.telephone.replace(/\D/g, '').length >= 8
+
   const canContinue =
     step === 1 ||
     (step === 2 &&
       avatarFile !== null &&
       form.nom.trim().length >= 2 &&
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) &&
+      isPhoneValid &&
       isPasswordStrong &&
       passwordsMatch &&
       consent)
@@ -367,13 +370,14 @@ export function Onboarding() {
 
                   <div>
                     <label className="field-label" htmlFor="reg-phone">
-                      Téléphone <span className="text-ink-soft font-normal">(optionnel)</span>
+                      Téléphone <span className="text-rust">*</span>
                     </label>
                     <div className="relative">
                       <Phone className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-soft" />
                       <input
                         id="reg-phone"
                         type="tel"
+                        required
                         maxLength={20}
                         value={form.telephone}
                         onChange={(e) => set('telephone', e.target.value)}
@@ -381,6 +385,11 @@ export function Onboarding() {
                         className="field pl-9"
                       />
                     </div>
+                    {form.telephone.length > 0 && !isPhoneValid && (
+                      <p className="mt-1 text-[10.5px] text-rust">
+                        8 chiffres minimum requis
+                      </p>
+                    )}
                   </div>
 
                   <div>

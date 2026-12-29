@@ -804,4 +804,3 @@ Authorization: Bearer {{carrierToken}}
         client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
     });
 %}
-

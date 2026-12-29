@@ -20,14 +20,13 @@ import {
   Wallet,
 } from 'lucide-react'
 import { ListingCard } from '@/components/ListingCard'
+import { FicheBail } from '@/components/LogementsBail'
+import { USE_MOCKS } from '@/lib/api'
 import { Modal } from '@/components/Modal'
 import { Photo } from '@/components/Photo'
 import { Rating } from '@/components/ui'
 import { ButtonLink } from '@/components/ButtonLink'
-import { avatar, photo, TND } from '@/lib/data'
-import { USE_MOCKS } from '@/lib/api'
-import { useFavorites } from '@/lib/favorites'
-import { useHousingListings } from '@/lib/housing'
+import { listings, photo, TND, avatar } from '@/lib/data'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -57,28 +56,28 @@ const reviews = [
 
 export function HousingDetail() {
   const { id } = useParams()
-  const { listings, loading, error } = useHousingListings()
   const listing = listings.find((item) => item.id === id)
   const { toast } = useToast()
-  const { isFavorite, toggleFavorite } = useFavorites()
+  const [favorite, setFavorite] = useState(false)
   const [visitOpen, setVisitOpen] = useState(false)
   const [contactOpen, setContactOpen] = useState(false)
   const [slot, setSlot] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
   const [message, setMessage] = useState('')
 
-  if (loading) {
-    return <p role="status" className="mx-auto max-w-[88rem] px-5 py-12 text-ink-soft">Chargement du logement…</p>
+  if (!USE_MOCKS && id && !listing) {
+    return <section className="mx-auto max-w-3xl space-y-6 px-5 py-10">
+      <Link to="/logements" className="link-underline">Retour aux logements</Link>
+      <FicheBail id={id} />
+    </section>
   }
-
-  if (error || !listing) {
+  if (!listing) {
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center px-5 text-center">
-        <h1 className="display mt-4 text-4xl">{error ?? 'Annonce introuvable'}</h1>
+        <p className="eyebrow">Annonce introuvable</p>
+        <h1 className="display mt-4 text-4xl">Cette annonce n’existe plus.</h1>
         <p className="mt-4 text-sm text-ink-soft">
-          {error
-            ? 'Réessaie dans un instant.'
-            : 'Elle a peut-être été retirée par son propriétaire ou suspendue par la modération.'}
+          Elle a peut-être été retirée par son propriétaire ou suspendue par la modération.
         </p>
         <ButtonLink to="/logements" variant="ink" className="mt-6">
           <ArrowLeft className="size-4" />
@@ -96,11 +95,8 @@ export function HousingDetail() {
     photo('1493663284031-b7e3aefcae8e', 900),
   ]
   const gallery = [...listing.images]
-  while (USE_MOCKS && gallery.length < 5) gallery.push(extras[gallery.length % extras.length])
-  const listingRef = USE_MOCKS ? `TSH-${1040 + listings.indexOf(listing) * 7}` : listing.id
-  const ownerInitials = listing.owner.initials ?? listing.owner.name.split(/\s+/).slice(0, 2).map((word) => word.charAt(0)).join('')
-  const ownerDetails = [listing.owner.since && `Depuis ${listing.owner.since}`, listing.owner.responseTime].filter(Boolean)
-  const favorite = isFavorite(listing.id)
+  while (gallery.length < 5) gallery.push(extras[gallery.length % extras.length])
+  const listingRef = `TSH-${1040 + listings.indexOf(listing) * 7}`
   const dates = ['Sam. 22 nov.', 'Dim. 23 nov.', 'Mar. 25 nov.', 'Jeu. 27 nov.']
   const slots = ['09:00', '10:30', '14:00', '16:30', '18:00']
 
@@ -109,7 +105,7 @@ export function HousingDetail() {
       <div className="mx-auto w-full max-w-[88rem] px-5 pt-8 sm:px-8 lg:px-12">
         <nav className="mb-5">
           <Link
-            to="/logements"
+            to="/"
             className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink-soft transition hover:text-ink"
           >
             <ArrowLeft className="size-3.5" />
@@ -137,7 +133,7 @@ export function HousingDetail() {
                 <MapPin className="size-4 text-clay" />
                 {listing.district}, {listing.city}
               </span>
-              {listing.reviews > 0 && <Rating value={listing.rating} count={listing.reviews} />}
+              <Rating value={listing.rating} count={listing.reviews} />
               <span className="inline-flex items-center gap-1.5">
                 <CalendarDays className="size-4" />
                 Disponible le{' '}
@@ -152,7 +148,7 @@ export function HousingDetail() {
             <button
               type="button"
               onClick={() => {
-                toggleFavorite(listing.id)
+                setFavorite((v) => !v)
                 toast(favorite ? 'Retiré de tes favoris' : 'Ajouté à tes favoris', 'info')
               }}
               className="btn-ghost btn-sm"
@@ -172,35 +168,26 @@ export function HousingDetail() {
         </div>
 
         {/* Gallery */}
-        <div className={cn(
-          'mt-7 grid gap-2 overflow-hidden rounded-[1.75rem]',
-          gallery.length === 2 && 'md:grid-cols-2',
-          gallery.length === 3 && 'md:grid-cols-3',
-          gallery.length >= 4 && 'md:grid-cols-4',
-          gallery.length >= 5 && 'md:grid-rows-2',
-        )}>
-          <div className={cn(
-            'relative aspect-[16/10]',
-            gallery.length >= 5 && 'md:col-span-2 md:row-span-2 md:aspect-auto md:h-full',
-          )}>
+        <div className="mt-7 grid gap-2 overflow-hidden rounded-[1.75rem] md:grid-cols-4 md:grid-rows-2">
+          <div className="relative aspect-[16/10] md:col-span-2 md:row-span-2 md:aspect-auto md:h-full">
             <Photo
               src={listing.images[0]}
               alt={listing.title}
               rounded="rounded-none"
               className="size-full"
             />
-            {USE_MOCKS && <button
+            <button
               type="button"
               onClick={() => toast('Galerie complète — prototype', 'info')}
               className="absolute bottom-3 right-3 rounded-full bg-white/92 px-3 py-1.5 text-[11px] font-semibold backdrop-blur transition hover:bg-white md:hidden"
             >
               Voir les {gallery.length} photos
-            </button>}
+            </button>
           </div>
           {gallery.slice(1, 5).map((image, i) => (
-            <div key={image} className={cn('relative min-h-36', USE_MOCKS && 'hidden md:block')}>
+            <div key={image} className={cn('relative hidden md:block', i === 1 && 'md:rounded-tr-[1.75rem]', i === 3 && 'md:rounded-br-[1.75rem]')}>
               <Photo src={image} alt={`${listing.title} — photo ${i + 2}`} rounded="rounded-none" className="h-full" />
-              {USE_MOCKS && i === 3 && (
+              {i === 3 && (
                 <button
                   type="button"
                   onClick={() => toast('Galerie complète — prototype', 'info')}
@@ -298,28 +285,24 @@ export function HousingDetail() {
           {/* Host */}
           <section className="mt-10 rounded-[1.6rem] border border-ink/[0.07] bg-white p-5 sm:p-6">
             <div className="flex flex-wrap items-start gap-4">
-              {listing.owner.avatar ? (
-                <img src={listing.owner.avatar} alt="" className="size-14 rounded-full object-cover" />
-              ) : (
-                <span aria-hidden="true" className="grid size-14 place-items-center rounded-full bg-cream font-semibold">
-                  {ownerInitials}
-                </span>
-              )}
+              <img src={listing.owner.avatar} alt="" className="size-14 rounded-full object-cover" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{listing.owner.name}</h2>
                 </div>
-                <p className="mt-1 text-[12.5px] text-ink-soft">{['Propriétaire', ...ownerDetails].join(' · ')}</p>
+                <p className="mt-1 text-[12.5px] text-ink-soft">
+                  Propriétaire depuis {listing.owner.since} · {listing.owner.responseTime}
+                </p>
                 <div className="mt-3 flex flex-wrap gap-4 text-[12px] text-ink-soft">
-                  {listing.owner.verified && <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5">
                     <BadgeCheck className="size-3.5 text-sage" /> Identité vérifiée
-                  </span>}
-                  {listing.verified && <span className="inline-flex items-center gap-1.5">
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="size-3.5 text-sage" /> Bien contrôlé
-                  </span>}
-                  {listing.reviews > 0 && <span className="inline-flex items-center gap-1.5">
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
                     <Star className="size-3.5 fill-clay text-clay" /> {listing.rating} / 5
-                  </span>}
+                  </span>
                 </div>
               </div>
               <button type="button" onClick={() => setContactOpen(true)} className="btn-ghost btn-sm">
@@ -330,7 +313,7 @@ export function HousingDetail() {
           </section>
 
           {/* Reviews */}
-          {USE_MOCKS && <section className="mt-10 border-t border-ink/10 pt-8">
+          <section className="mt-10 border-t border-ink/10 pt-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-[20px] font-semibold tracking-[-0.03em]">
                 Avis des locataires ({listing.reviews})
@@ -359,7 +342,7 @@ export function HousingDetail() {
                 </article>
               ))}
             </div>
-          </section>}
+          </section>
         </div>
 
         {/* Sticky booking */}

@@ -1,7 +1,6 @@
 param(
     [string]$KeycloakAdmin = 'admin',
-    [string]$KeycloakAdminPassword = $env:KEYCLOAK_ADMIN_PASSWORD,
-    [switch]$SansCatalogues
+    [string]$KeycloakAdminPassword = $env:KEYCLOAK_ADMIN_PASSWORD
 )
 
 $ErrorActionPreference = 'Stop'
@@ -162,30 +161,3 @@ for ($i = 0; $i -lt $moves.Count; $i++) {
     }
 }
 Write-Host 'Profils, disponibilites et demandes de transport charges.'
-
-if (-not $SansCatalogues) {
-    $compose = Join-Path $PSScriptRoot 'docker-compose.yml'
-    $dbUser = $env:POSTGRES_USER
-    if ([string]::IsNullOrWhiteSpace($dbUser)) {
-        $dbUser = 'postgres'
-    }
-    $catalogs = @{
-        'Housing' = 'microservices/Housing/demo-data.sql'
-        'Colocation' = 'microservices/Colocation/src/main/resources/demo-colocation.sql'
-    }
-    foreach ($catalog in $catalogs.GetEnumerator()) {
-        $schema = Get-Content (Join-Path $PSScriptRoot "microservices/$($catalog.Key)/src/main/resources/schema.sql") -Raw -Encoding UTF8
-        $data = Get-Content (Join-Path $PSScriptRoot $catalog.Value) -Raw -Encoding UTF8
-        $previousEncoding = $OutputEncoding
-        try {
-            $OutputEncoding = [Text.UTF8Encoding]::new($false)
-            "$schema`n$data" | docker compose -f $compose exec -T postgres-user psql -U $dbUser -d tsh_users -v ON_ERROR_STOP=1
-            if ($LASTEXITCODE -ne 0) {
-                throw "Echec du chargement PostgreSQL pour $($catalog.Key)."
-            }
-        } finally {
-            $OutputEncoding = $previousEncoding
-        }
-    }
-    Write-Host 'Catalogues logement et colocation charges.'
-}

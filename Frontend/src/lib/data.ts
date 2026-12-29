@@ -46,11 +46,11 @@ export const shortDate = (iso: string) =>
 
 export interface Owner {
   name: string
-  initials?: string
-  avatar: string | null
+  initials: string
+  avatar: string
   verified: boolean
-  since?: string
-  responseTime?: string
+  since: string
+  responseTime: string
 }
 
 export interface Listing {
@@ -72,7 +72,7 @@ export interface Listing {
   amenities: string[]
   owner: Owner
   description: string
-  badge?: string | null
+  badge?: string
   match?: number
   status?: ListingStatus
   views?: number

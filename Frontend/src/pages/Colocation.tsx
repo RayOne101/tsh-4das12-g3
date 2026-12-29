@@ -20,13 +20,13 @@ import { ButtonLink } from '@/components/ButtonLink'
 import { Modal } from '@/components/Modal'
 import { EmptyState } from '@/components/ui'
 import { MyListingsInline } from '@/components/MyListingsInline'
-import { TND, type Listing } from '@/lib/data'
+import { USE_MOCKS } from '@/lib/api'
+import { colocProfiles, listings, TND, type ColocProfile } from '@/lib/data'
 import { useAuth } from '@/lib/auth'
-import { roommateScore, useRoommateProfiles, type RoommateProfile } from '@/lib/colocation'
 import { useFavorites } from '@/lib/favorites'
-import { useHousingListings } from '@/lib/housing'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { ColocationConnected } from '@/pages/ColocationConnected'
 
 const cities = ['Toutes', 'Tunis', 'La Marsa', 'Ariana', 'Sousse', 'Monastir', 'Sfax']
 const budgets = [
@@ -56,12 +56,15 @@ const quiz = [
   },
 ]
 
+/** Données de démonstration, ou microservice Colocation si VITE_USE_MOCKS=false. */
 export function Colocation() {
+  return USE_MOCKS ? <ColocationDemo /> : <ColocationConnected />
+}
+
+function ColocationDemo() {
   const { toast } = useToast()
   const { isAuthenticated } = useAuth()
   const { favorites, toggleFavorite, isFavorite } = useFavorites()
-  const { listings, loading: listingsLoading, error: listingsError } = useHousingListings()
-  const { profiles, loading: profilesLoading, error: profilesError } = useRoommateProfiles()
   const [onlyFavorites, setOnlyFavorites] = useState(false)
   const [myListingsOpen, setMyListingsOpen] = useState(false)
   const [city, setCity] = useState('Toutes')
@@ -76,11 +79,7 @@ export function Colocation() {
   const [quizOpen, setQuizOpen] = useState(false)
   const [step, setStep] = useState(0)
   const [answers, setAnswers] = useState<number[]>([])
-  const quizFinished = answers.length === quiz.length
-  const suggestions = quizFinished
-    ? profiles.map((profile) => ({ profile, score: roommateScore(profile, answers) }))
-      .sort((a, b) => b.score - a.score).slice(0, 3)
-    : []
+  const [result, setResult] = useState<number | null>(null)
 
   const colocListings = useMemo(() => {
     let items = listings.filter((l) => l.kind === 'colocation')
@@ -98,7 +97,7 @@ export function Colocation() {
     if (sort === 'Prix décroissant') items = [...items].sort((a, b) => b.price - a.price)
     if (sort === 'Mieux notés') items = [...items].sort((a, b) => b.rating - a.rating)
     return items
-  }, [listings, city, budget, selectedAmenities, sort, onlyFavorites, favorites])
+  }, [city, budget, selectedAmenities, sort, onlyFavorites, favorites])
 
   const reset = () => {
     setCity('Toutes')
@@ -119,13 +118,20 @@ export function Colocation() {
     selectedAmenities.length
 
   const answer = (option: number) => {
-    setAnswers([...answers, option])
-    if (step < quiz.length - 1) setStep(step + 1)
+    const next = [...answers, option]
+    setAnswers(next)
+    if (step === quiz.length - 1) {
+      const score = Math.min(97, 74 + next.filter((v) => v === 1).length * 6 + (next[0] === 1 ? 4 : 0))
+      setResult(score)
+    } else {
+      setStep(step + 1)
+    }
   }
 
   const restart = () => {
     setStep(0)
     setAnswers([])
+    setResult(null)
   }
 
   const filters = (
@@ -429,11 +435,7 @@ export function Colocation() {
             <>
 
             {/* Results Grid or Map */}
-            {listingsLoading ? (
-              <p role="status" className="py-6 text-sm text-ink-soft">Chargement des colocations…</p>
-            ) : listingsError ? (
-              <p role="alert" className="py-6 text-sm text-clay-deep">Impossible de charger les colocations.</p>
-            ) : colocListings.length === 0 ? (
+            {colocListings.length === 0 ? (
               <EmptyState
                 icon={<SearchX className="size-6" />}
                 title="Aucune colocation trouvée"
@@ -518,13 +520,8 @@ export function Colocation() {
                 </button>
               </div>
 
-              {profilesLoading && <p role="status" className="text-sm text-ink-soft">Chargement des profils…</p>}
-              {profilesError && <p role="alert" className="text-sm text-clay-deep">Impossible de charger les profils.</p>}
-              {!profilesLoading && !profilesError && profiles.length === 0 && (
-                <p className="text-sm text-ink-soft">Aucun étudiant ne recherche de colocation pour le moment.</p>
-              )}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {profiles.map((profile) => (
+                {colocProfiles.map((profile) => (
                   <ProfileCard
                     key={profile.id}
                     profile={profile}
@@ -577,36 +574,32 @@ export function Colocation() {
           setQuizOpen(false)
           restart()
         }}
-        title={quizFinished ? 'Ton profil de compatibilité' : 'Test de compatibilité'}
+        title={result ? 'Ton profil de compatibilité' : 'Test de compatibilité'}
       >
-        {quizFinished ? (
+        {result ? (
           <div className="text-center">
-            {profilesLoading && <p role="status" className="text-sm text-ink-soft">Chargement des profils…</p>}
-            {profilesError && <p role="alert" className="text-sm text-clay-deep">Impossible de charger les profils.</p>}
-            {!profilesLoading && !profilesError && suggestions.length === 0 && (
-              <p className="text-sm text-ink-soft">Aucun profil disponible pour calculer ta compatibilité.</p>
-            )}
-            {suggestions.length > 0 && (
-              <p className="text-[13px] leading-relaxed text-ink-soft">Profils classés selon tes réponses</p>
-            )}
+            <div className="mx-auto grid size-20 place-items-center rounded-full border-[6px] border-sage-soft text-sage">
+              <span className="text-[26px] font-semibold tracking-[-0.05em]">{result}%</span>
+            </div>
+            <p className="mt-4 text-[15px] font-semibold">Trois profils te correspondent à Sousse.</p>
+            <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
+              Ton rythme et ton budget s'alignent avec des colocataires déjà installés.
+            </p>
             <div className="mt-5 space-y-2">
-              {suggestions.map(({ profile, score }) => (
-                <div key={profile.id} className="flex items-center gap-3 rounded-xl bg-white p-3 text-left">
-                  <RoommateAvatar profile={profile} className="size-9" />
+              {colocProfiles.slice(0, 2).map((p) => (
+                <div key={p.id} className="flex items-center gap-3 rounded-xl bg-white p-3 text-left">
+                  <img src={p.avatar} alt="" className="size-9 rounded-full object-cover" />
                   <div className="flex-1">
-                    <p className="text-[12.5px] font-semibold">{profile.name}, {profile.age}</p>
-                    <p className="text-[10.5px] text-ink-soft">{profile.studies} · {profile.city}</p>
+                    <p className="text-[12.5px] font-semibold">{p.name}, {p.age}</p>
+                    <p className="text-[10.5px] text-ink-soft">{p.studies}</p>
                   </div>
-                  <span className="text-[12px] font-semibold text-sage">{score}%</span>
+                  <span className="text-[12px] font-semibold text-sage">{p.match}%</span>
                 </div>
               ))}
             </div>
             <button
               type="button"
-              onClick={() => {
-                setQuizOpen(false)
-                restart()
-              }}
+              onClick={() => setQuizOpen(false)}
               className="btn-ink mt-5 w-full"
             >
               Fermer
@@ -652,7 +645,7 @@ export function Colocation() {
   )
 }
 
-function MapPreview({ listings: items }: { listings: Listing[] }) {
+function MapPreview({ listings: items }: { listings: typeof listings }) {
   return (
     <div className="relative min-h-[28rem] overflow-hidden rounded-[1.75rem] border border-ink/[0.07] bg-[#e8e1d4]">
       <svg className="absolute inset-0 size-full" viewBox="0 0 600 500" aria-hidden="true">
@@ -698,21 +691,11 @@ function MapPreview({ listings: items }: { listings: Listing[] }) {
   )
 }
 
-function RoommateAvatar({ profile, className }: { profile: RoommateProfile; className: string }) {
-  return profile.avatar ? (
-    <img src={profile.avatar} alt="" className={cn('rounded-full object-cover', className)} />
-  ) : (
-    <span aria-hidden="true" className={cn('grid place-items-center rounded-full bg-sage-soft text-sage', className)}>
-      <User className="size-4" />
-    </span>
-  )
-}
-
 function ProfileCard({
   profile,
   onContact,
 }: {
-  profile: RoommateProfile
+  profile: ColocProfile
   onContact: () => void
 }) {
   return (
@@ -721,12 +704,10 @@ function ProfileCard({
     >
       <div className="flex items-start gap-4">
         <div className="relative">
-          <RoommateAvatar profile={profile} className="size-14" />
-          {profile.verified && (
-            <span aria-label="Profil vérifié" className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border-2 border-white bg-sage text-white">
-              <BadgeCheck className="size-3" />
-            </span>
-          )}
+          <img src={profile.avatar} alt="" className="size-14 rounded-full object-cover" />
+          <span className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border-2 border-white bg-sage text-white">
+            <BadgeCheck className="size-3" />
+          </span>
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[16px] font-semibold tracking-[-0.02em]">
@@ -737,12 +718,12 @@ function ProfileCard({
             <MapPin className="size-3 text-clay" /> {profile.city} · {TND(profile.budget)} max
           </p>
         </div>
-        {profile.match !== undefined && (
-          <div className="text-right">
-            <p className="text-[20px] font-semibold leading-none tracking-[-0.04em] text-sage">{profile.match}%</p>
-            <p className="mt-1 text-[9px] uppercase tracking-[0.1em] text-ink-soft">compat.</p>
-          </div>
-        )}
+        <div className="text-right">
+          <p className="text-[20px] font-semibold leading-none tracking-[-0.04em] text-sage">
+            {profile.match}%
+          </p>
+          <p className="mt-1 text-[9px] uppercase tracking-[0.1em] text-ink-soft">compat.</p>
+        </div>
       </div>
       <p className="mt-3 line-clamp-2 text-[12.5px] leading-relaxed text-ink-soft">« {profile.bio} »</p>
       <div className="mt-3 flex flex-wrap gap-1.5">

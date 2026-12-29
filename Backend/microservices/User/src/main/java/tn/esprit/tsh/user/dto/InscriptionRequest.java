@@ -12,7 +12,7 @@ import java.util.Locale;
 public record InscriptionRequest(
         @NotBlank @Size(min = 2, max = 100) String nom,
         @NotBlank @Email @Size(max = 254) String email,
-        @Size(max = 20) String telephone,
+        @NotBlank @Size(min = 8, max = 20) String telephone,
         @NotBlank @Size(min = 6, max = 128) String password,
         @NotNull AccountType role
 ) {

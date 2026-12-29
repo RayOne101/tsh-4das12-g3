@@ -26,20 +26,7 @@ public class PdfGeneratorService {
     private static final DateTimeFormatter DATETIME_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     public byte[] genererContratPdf(ContratBail contrat) {
-        List<String> lignes = List.of(
-                "Reference contrat : " + contrat.getId(),
-                "Statut : " + contrat.getStatut(),
-                "Logement (UUID) : " + contrat.getLogementId(),
-                "Proprietaire (UUID) : " + contrat.getProprietaireId(),
-                "Locataire (UUID) : " + contrat.getLocataireId(),
-                "Periode du bail : du " + DATE_FMT.format(contrat.getDateDebut())
-                        + " au " + DATE_FMT.format(contrat.getDateFin()),
-                "Loyer mensuel : " + contrat.getLoyerMensuel().toPlainString() + " TND",
-                "Depot de garantie : " + contrat.getDepotGarantie().toPlainString() + " TND",
-                "Plateforme : Trusted Student Housing (TSH)",
-                "Document genere automatiquement par MS-Contrats & Paiements."
-        );
-        return renderPdf("CONTRAT DE BAIL ETUDIANT - TSH", lignes);
+        return BailPdf.generer(contrat);
     }
 
     public byte[] genererRecuPdf(Paiement paiement, RecuPaiement recu) {
@@ -51,11 +38,16 @@ public class PdfGeneratorService {
                 "Payeur (UUID) : " + paiement.getPayeurId(),
                 "Destinataire (UUID) : " + paiement.getDestinataireId(),
                 "Type de paiement : " + paiement.getTypePaiement(),
-                "Montant paye : " + paiement.getMontant().toPlainString() + " TND",
+                "Montant paye : " + paiement.getMontant().toPlainString() + " TND"
+                        + (paiement.getMontantStripeEur() == null ? ""
+                        : " (Stripe test : " + paiement.getMontantStripeEur().toPlainString() + " EUR)"),
                 "Date paiement : " + DATETIME_FMT.format(paiement.getDatePaiement()),
                 "Statut : " + paiement.getStatut()
         );
-        return renderPdf("RECU DE PAIEMENT - TSH", lignes);
+        String titre = paiement.getModePaiement() == null
+                ? "RECU DE PAIEMENT - TSH"
+                : "RECU DE TEST - AUCUN DEBIT REEL";
+        return renderPdf(titre, lignes);
     }
 
     private byte[] renderPdf(String titre, List<String> lignes) {

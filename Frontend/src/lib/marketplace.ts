@@ -103,6 +103,7 @@ export interface MarketplaceItem {
   city: string
   image: string
   seller: string
+  sellerVerified: boolean
   posted: string
   raw?: AnnonceMeuble
 }
@@ -121,6 +122,7 @@ export function fromAnnonceMeuble(a: AnnonceMeuble): MarketplaceItem {
     city: a.ville,
     image: a.photoUrl || categoryImage(a.categorie),
     seller: a.vendeurNom,
+    sellerVerified: Boolean(a.vendeurVerifie),
     posted: a.datePublication,
     raw: a,
   }

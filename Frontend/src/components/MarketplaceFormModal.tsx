@@ -107,6 +107,7 @@ export function MarketplaceFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (saving) return
 
     const hasPhoto = Boolean(photoFile) || (isEdit && Boolean(initial?.photoUrl))
     if (!hasPhoto) {

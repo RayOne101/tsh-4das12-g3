@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import tn.esprit.tsh.contract.dto.PaiementInitRequest;
 import tn.esprit.tsh.contract.dto.PaiementResponse;
 import tn.esprit.tsh.contract.dto.PaiementWebhookRequest;
+import tn.esprit.tsh.contract.entity.StatutPaiement;
 import tn.esprit.tsh.contract.service.IPaiementService;
 
 import java.util.List;
@@ -69,6 +70,30 @@ public class PaiementController {
                 JwtUserHelper.extractUserId(jwt),
                 JwtUserHelper.isAdmin(jwt)
         ));
+    }
+
+    @PostMapping("/{id}/simulation")
+    public PaiementResponse simuler(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                     @RequestParam StatutPaiement resultat) {
+        return paiementService.simuler(id, JwtUserHelper.extractUserId(jwt), resultat);
+    }
+
+    @PostMapping("/{id}/actualiser")
+    public PaiementResponse actualiser(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return paiementService.actualiserPrestataire(id, JwtUserHelper.extractUserId(jwt));
+    }
+
+    @PostMapping("/stripe/webhook")
+    public ResponseEntity<Void> stripe(@RequestBody String payload,
+            @RequestHeader("Stripe-Signature") String signature) {
+        paiementService.notifierStripe(payload, signature);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/konnect/webhook")
+    public ResponseEntity<Void> konnect(@RequestParam("payment_ref") String reference) {
+        paiementService.notifierKonnect(reference);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/webhook")

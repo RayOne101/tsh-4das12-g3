@@ -122,7 +122,7 @@ export function Marketplace() {
     setLoadingCatalog(true)
     setLoadingMine(true)
     try {
-      const [all, mine, recues, envoyees, disc, ach, ven] = await Promise.all([
+      const results = await Promise.allSettled([
         listAnnoncesMeubles(),
         listMesAnnoncesMeubles(),
         listDemandesRecues(),
@@ -131,13 +131,23 @@ export function Marketplace() {
         listMesAchatsMeubles(),
         listMesVentesMeubles(),
       ])
-      setRealAnnonces(all)
-      setMyAnnonces(mine)
-      setDemandesRecues(recues)
-      setDemandesEnvoyees(envoyees)
-      setDiscussions(disc)
-      setAchats(ach)
-      setVentes(ven)
+      const [allRes, mineRes, recuesRes, envoyeesRes, discRes, achRes, venRes] = results
+      if (allRes.status === 'fulfilled') setRealAnnonces(allRes.value)
+      if (mineRes.status === 'fulfilled') setMyAnnonces(mineRes.value)
+      if (recuesRes.status === 'fulfilled') setDemandesRecues(recuesRes.value)
+      if (envoyeesRes.status === 'fulfilled') setDemandesEnvoyees(envoyeesRes.value)
+      if (discRes.status === 'fulfilled') setDiscussions(discRes.value)
+      if (achRes.status === 'fulfilled') setAchats(achRes.value)
+      if (venRes.status === 'fulfilled') setVentes(venRes.value)
+
+      const firstFailed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+      if (firstFailed) {
+        const reason = firstFailed.reason
+        toast(
+          reason instanceof Error ? reason.message : 'Impossible de charger les annonces Marketplace',
+          'error',
+        )
+      }
     } catch (err) {
       toast(
         err instanceof Error ? err.message : 'Impossible de charger les annonces Marketplace',

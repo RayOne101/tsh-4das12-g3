@@ -97,7 +97,10 @@ function endpoint(path: string) {
 export function decodeClaims(accessToken: string): Claims {
   try {
     const payload = accessToken.split('.')[1]
-    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+    const bytes = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0))
+    const json = new TextDecoder().decode(bytes)
     return JSON.parse(json) as Claims
   } catch {
     return { sub: '' }

@@ -139,14 +139,27 @@ class ContractApiIntegrationTest {
         var body = """
                 {"logementId":"%s","dateDebut":"2027-01-01","dateFin":"2027-10-01"}
                 """.formatted(HOUSING_ID);
-        mockMvc.perform(post("/api/contrats").with(userToken(TENANT_ID, "ROLE_USER"))
+        var creation = mockMvc.perform(post("/api/contrats").with(userToken(TENANT_ID, "ROLE_USER"))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.locataireId").value(TENANT_ID.toString()))
                 .andExpect(jsonPath("$.proprietaireId").value(LANDLORD_ID.toString()))
                 .andExpect(jsonPath("$.adresseLogement").value("Rue des Jasmins, Ariana"))
                 .andExpect(jsonPath("$.loyerMensuel").value(620.125))
-                .andExpect(jsonPath("$.depotGarantie").value(500));
+                .andExpect(jsonPath("$.depotGarantie").value(500))
+                .andReturn();
+        String id = objectMapper.readTree(creation.getResponse().getContentAsString()).get("id").asText();
+        mockMvc.perform(get("/api/contrats").with(userToken(LANDLORD_ID, "ROLE_USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].statut").value("BROUILLON"));
+        mockMvc.perform(get("/api/contrats").with(userToken(STRANGER_ID, "ROLE_USER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(post("/api/contrats/{id}/generer-pdf", id).with(userToken(TENANT_ID, "ROLE_USER")))
+                .andExpect(status().isForbidden());
+        when(documentStorageService.uploadPdf(anyString(), any(byte[].class))).thenReturn("bail.pdf");
+        mockMvc.perform(post("/api/contrats/{id}/generer-pdf", id).with(userToken(LANDLORD_ID, "ROLE_USER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.statut").value("ACTIF"));
         mockMvc.perform(post("/api/contrats").with(userToken(LANDLORD_ID, "ROLE_USER"))
                         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
         for (String champ : List.of("\"proprietaireId\":\"" + STRANGER_ID + "\"", "\"loyerMensuel\":1", "\"depotGarantie\":0")) {

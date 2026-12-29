@@ -278,6 +278,7 @@ export function LiveContracts({ subject }: { subject: string }) {
               {!baux.length && <EmptyState title="Aucun bail" description="Choisis un logement dans Nouveau bail pour préparer ton contrat." icon={<FileText />} />}
               {baux.map((bail) => {
                 const locataire = bail.locataireId === subject
+                const proprietaire = bail.proprietaireId === subject
                 const brouillon = bail.statut === 'BROUILLON'
                 const expire = bail.dateFin < new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Tunis' }).format(new Date())
                 const operations = paiements.filter((p) => p.contratId === bail.id)
@@ -309,7 +310,7 @@ export function LiveContracts({ subject }: { subject: string }) {
                     )}
                     <div className="mt-4 flex flex-wrap gap-2 border-t border-ink/10 pt-4">
                       <button className="btn-ghost btn-sm" onClick={() => setDetail(bail)}>Détails</button>
-                      {brouillon && !locataire && (
+                      {brouillon && proprietaire && (
                         <button className="btn-ink btn-sm" disabled={busy} onClick={() =>
                           setDecision({ bail, action: 'approuver', label: 'Approuver et générer le PDF' })}>Approuver et générer le PDF</button>
                       )}
@@ -319,7 +320,7 @@ export function LiveContracts({ subject }: { subject: string }) {
                           {locataire ? 'Retirer la demande' : 'Refuser la demande'}
                         </button>
                       )}
-                      {!locataire && bail.statut === 'ACTIF' && (
+                      {proprietaire && bail.statut === 'ACTIF' && (
                         <button className="btn-ghost btn-sm" disabled={busy} onClick={() =>
                           setDecision({ bail, action: expire ? 'cloturer' : 'resilier', label: expire ? 'Clôturer le bail' : 'Résilier le bail' })}>
                           {expire ? 'Clôturer le bail' : 'Résilier le bail'}

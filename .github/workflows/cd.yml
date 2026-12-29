@@ -47,3 +47,21 @@ jobs:
           docker rm -f tsh-frontend 2>/dev/null || true
           docker run -d --name tsh-frontend --restart always -p 80:80 --add-host=host.docker.internal:host-gateway ghcr.io/rayone101/tsh-frontend:${IMAGE_TAG}
           docker image prune -f
+
+      - name: Wait for public auth and API readiness
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS "$KEYCLOAK_PUBLIC_URL/realms/tsh/.well-known/openid-configuration" |
+              python3 -c "import json,sys; d=json.load(sys.stdin); base=sys.argv[1]; assert d['issuer']==base+'/realms/tsh'; assert all(d[k].startswith(base+'/') for k in ('authorization_endpoint','token_endpoint','end_session_endpoint','jwks_uri'))" "$KEYCLOAK_PUBLIC_URL" &&
+              curl -fsS "$KEYCLOAK_PUBLIC_URL/" >/dev/null &&
+              curl -fsS http://localhost:8083/actuator/health >/dev/null; then
+              status=$(curl -sS -o /dev/null -w '%{http_code}' "$KEYCLOAK_PUBLIC_URL/api/utilisateurs/me")
+              case "$status" in
+                401|403) echo "Public frontend, Keycloak issuer, Gateway, and protected API are ready."; exit 0 ;;
+              esac
+            fi
+            echo "Waiting for Keycloak, Gateway, and User API (attempt $attempt/60)."
+            sleep 10
+          done
+          echo "::error::Deployment did not reach healthy auth/API state within 10 minutes."
+          exit 1

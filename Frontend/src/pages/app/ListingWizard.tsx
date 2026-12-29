@@ -20,9 +20,11 @@ import { PageHeader, Panel } from '@/components/AppBits'
 import { ButtonLink } from '@/components/ButtonLink'
 import { Photo } from '@/components/Photo'
 import { useAuth } from '@/lib/auth'
+import { USE_MOCKS } from '@/lib/api'
 import { photo, TND } from '@/lib/data'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { PublierLogement } from './PublierLogement'
 
 const steps = ['Le bien', 'Localisation & prix', 'Photos & équipements', 'Aperçu']
 const types = [
@@ -43,6 +45,10 @@ const allAmenities = [
 ]
 
 export function ListingWizard() {
+  return USE_MOCKS ? <DemoListingWizard /> : <PublierLogement />
+}
+
+function DemoListingWizard() {
   const { session } = useAuth()
   const { toast } = useToast()
   const navigate = useNavigate()

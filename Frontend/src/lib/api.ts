@@ -137,9 +137,33 @@ interface AnnonceBail {
   photos: { url: string }[]
 }
 
+export type StatutAnnonceLogement = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REMOVED'
+
+export interface MonLogement extends AnnonceBail {
+  status: StatutAnnonceLogement
+  moderationNote: string | null
+}
+
+export interface NouveauLogement {
+  title: string
+  description: string
+  address: string
+  city: string
+  district: string
+  rent: number
+  deposit: number | null
+  furnished: boolean
+  bedroomCount: number
+  availableFrom: string
+  type: LogementBail['typeLogement']
+}
+
 export const logementsApi = {
   annonces: (page: number, signal: AbortSignal) =>
     apiFetch<{ content: AnnonceBail[]; totalPages: number }>(`/logements?page=${page}&size=6`, { signal }, false),
+  mesAnnonces: (page: number, signal: AbortSignal) =>
+    apiFetch<{ content: MonLogement[]; totalPages: number }>(`/logements/mes-annonces?page=${page}&size=10`, { signal }),
+  creer: (logement: NouveauLogement) => postJson<MonLogement>('/logements', logement),
   detail: (id: string, signal: AbortSignal) =>
     apiFetch<LogementBail>(`/logements/${encodeURIComponent(id)}`, { signal }, false),
 }

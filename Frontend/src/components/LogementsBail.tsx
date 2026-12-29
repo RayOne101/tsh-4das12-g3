@@ -9,7 +9,15 @@ const montant = (n: number) => n.toLocaleString('fr-TN', { minimumFractionDigits
 const types = { STUDIO: 'Studio', APARTMENT: 'Appartement', HOUSE: 'Maison', OTHER: 'Logement' }
 const lien = (id: string) => '/app/contrats?logement=' + encodeURIComponent(id)
 
-export function AnnoncesBail({ choisir }: { choisir?: (id: string) => void }) {
+export function AnnoncesBail({
+  choisir,
+  title,
+  hideWhenEmpty = false,
+}: {
+  choisir?: (id: string) => void
+  title?: string
+  hideWhenEmpty?: boolean
+}) {
   const [page, setPage] = useState(0)
   const [data, setData] = useState<Awaited<ReturnType<typeof logementsApi.annonces>>>()
   const [erreur, setErreur] = useState(false)
@@ -26,6 +34,7 @@ export function AnnoncesBail({ choisir }: { choisir?: (id: string) => void }) {
   }, [page, revision])
 
   if (erreur) {
+    if (hideWhenEmpty) return null
     return (
       <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/10 bg-white/80 px-4 py-3 text-sm text-ink-soft">
         <span>Le service de location est en cours de synchronisation.</span>
@@ -35,8 +44,13 @@ export function AnnoncesBail({ choisir }: { choisir?: (id: string) => void }) {
       </div>
     )
   }
-  if (!data) return <p role="status" className="text-sm text-ink-soft">Chargement des annonces…</p>
-  return <>
+  if (!data) {
+    if (hideWhenEmpty) return null
+    return <p role="status" className="text-sm text-ink-soft">Chargement des annonces…</p>
+  }
+  if (hideWhenEmpty && !data.content.length) return null
+  return <div className={title ? 'mt-6' : undefined}>
+    {title && <h2 className="mb-3 text-lg font-semibold">{title}</h2>}
     {!data.content.length && (
       <p className="rounded-2xl border border-ink/[0.07] bg-white/70 px-4 py-3 text-sm text-ink-soft">
         Aucune annonce publiée pour le moment.
@@ -65,7 +79,7 @@ export function AnnoncesBail({ choisir }: { choisir?: (id: string) => void }) {
       <button className="btn-ghost btn-sm" disabled={!page} onClick={() => setPage(page - 1)}>Précédent</button>
       <button className="btn-ghost btn-sm" disabled={page + 1 >= data.totalPages} onClick={() => setPage(page + 1)}>Suivant</button>
     </div>}
-  </>
+  </div>
 }
 
 export function FicheBail({ id, formulaire }: {

@@ -1,0 +1,807 @@
+# Utiliser trois comptes de test distincts et une base dédiée.
+# Dans http-client.private.env.json, définir un environnement avec carrierToken
+# (transporteur neuf), studentToken et outsiderToken (deux étudiants).
+# Exemple de structure locale, à garder hors de Git :
+# {"local":{"carrierToken":"…","studentToken":"…","outsiderToken":"…"}}
+# Dans IntelliJ HTTP Client, exécuter le fichier dans l'ordre. Pour Cool Request,
+# reprendre les mêmes URL, en-têtes et corps, puis reporter les identifiants reçus.
+@base = http://localhost:8769/api/transports
+
+### Statut sans jeton
+GET {{base}}/status
+
+> {%
+    client.test("Statut sans jeton", function () {
+        client.assert(response.status === 401, "HTTP 401 attendu, reçu " + response.status);
+    });
+%}
+
+### Statut avec jeton invalide
+GET {{base}}/status
+Authorization: Bearer invalid
+
+> {%
+    client.test("Statut avec jeton invalide", function () {
+        client.assert(response.status === 401, "HTTP 401 attendu, reçu " + response.status);
+    });
+%}
+
+### Statut authentifié
+GET {{base}}/status
+Authorization: Bearer {{studentToken}}
+
+> {%
+    client.test("Statut authentifié", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.status === "UP", "Service Transport disponible");
+        client.global.set("tripDate", new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    });
+%}
+
+### Profil personnel avant création
+GET {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Profil personnel avant création", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+
+### Étudiant non autorisé à publier
+POST {{base}}/profils
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"name":"Transport test CRUD","phone":"+21612345678","city":"Tunis","zones":"Tunis, Ariana","vehicle":"Camionnette","capacity":5,"baseRate":45,"availability":"Chaque jour","helperIncluded":true}
+
+> {%
+    client.test("Étudiant non autorisé à publier", function () {
+        client.assert(response.status === 403, "HTTP 403 attendu, reçu " + response.status);
+    });
+%}
+
+### Téléphone invalide
+POST {{base}}/profils
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"name":"Transport test CRUD","phone":"12345678","city":"Tunis","zones":"Tunis, Ariana","vehicle":"Camionnette","capacity":5,"baseRate":45,"availability":"Chaque jour","helperIncluded":true}
+
+> {%
+    client.test("Téléphone invalide", function () {
+        client.assert(response.status === 400, "HTTP 400 attendu, reçu " + response.status);
+        client.assert(Boolean(response.body.errors.phone), "Erreur sur le téléphone");
+    });
+%}
+
+### Créer le profil transporteur
+POST {{base}}/profils
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"name":"Transport test CRUD","phone":"+21612345678","city":"Tunis","zones":"Tunis, Ariana","vehicle":"Camionnette","capacity":5,"baseRate":45,"availability":"Chaque jour","helperIncluded":true}
+
+> {%
+    client.test("Créer le profil transporteur", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.assert(response.body.active && response.body.phone === "+21612345678", "Profil actif avec téléphone propriétaire");
+        client.global.set("carrierId", response.body.id);
+    });
+%}
+
+### Refuser un profil en double
+POST {{base}}/profils
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"name":"Transport test CRUD","phone":"+21612345678","city":"Tunis","zones":"Tunis, Ariana","vehicle":"Camionnette","capacity":5,"baseRate":45,"availability":"Chaque jour","helperIncluded":true}
+
+> {%
+    client.test("Refuser un profil en double", function () {
+        client.assert(response.status === 409, "HTTP 409 attendu, reçu " + response.status);
+    });
+%}
+
+### Lire le profil public
+GET {{base}}/profils/{{carrierId}}
+
+> {%
+    client.test("Lire le profil public", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.id === client.global.get("carrierId") && !("phone" in response.body), "Profil public sans téléphone");
+    });
+%}
+
+### Chercher par zone, véhicule et aide
+GET {{base}}/profils?city=ariana&vehicle=camion&helperIncluded=true
+
+> {%
+    client.test("Chercher par zone, véhicule et aide", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(profile => profile.id === client.global.get("carrierId")), "Le profil figure dans les résultats");
+    });
+%}
+
+### Modifier le profil
+PUT {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"name":"Transport test CRUD","phone":"+21612345678","city":"Tunis","zones":"Tunis, Ariana","vehicle":"Camionnette","capacity":5,"baseRate":52.5,"availability":"Chaque jour","helperIncluded":true}
+
+> {%
+    client.test("Modifier le profil", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.baseRate === 52.5, "Tarif mis à jour");
+    });
+%}
+
+### Refuser un nom de profil composé uniquement d’espaces Unicode
+PUT {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"name":"\u00a0\u2003","phone":"+21612345678","city":"Tunis","zones":"Tunis, Ariana","vehicle":"Camionnette","capacity":5,"baseRate":52.5,"availability":"Chaque jour","helperIncluded":true}
+
+> {%
+    client.test("Refuser un nom de profil composé uniquement d’espaces Unicode", function () {
+        client.assert(response.status === 400, "HTTP 400 attendu, reçu " + response.status);
+        client.assert(Boolean(response.body.errors.name), "Erreur sur le nom");
+    });
+%}
+
+### Lire le profil personnel modifié
+GET {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Lire le profil personnel modifié", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.baseRate === 52.5, "Modification persistée");
+    });
+%}
+
+### Enregistrer une ville entourée d’espaces insécables
+PUT {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"name":"Transport test CRUD","phone":"+21612345678","city":"\u00a0Tunis\u202f","zones":"Ariana","vehicle":"Camionnette","capacity":5,"baseRate":52.5,"availability":"Chaque jour","helperIncluded":true}
+
+> {%
+    client.test("Enregistrer une ville entourée d’espaces insécables", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.city === "Tunis", "La ville doit être enregistrée sans espaces autour du nom");
+    });
+%}
+
+### Rechercher le profil par sa ville exacte
+GET {{base}}/profils?city=Tunis
+
+> {%
+    client.test("Rechercher le profil par sa ville exacte", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(profile => profile.id === client.global.get("carrierId")), "Le profil figure dans les résultats");
+    });
+%}
+
+### Rechercher avec des espaces insécables dans les filtres
+GET {{base}}/profils?city=%C2%A0Tunis%E2%80%AF&vehicle=%C2%A0camion%E2%80%AF
+
+> {%
+    client.test("Rechercher avec des espaces insécables dans les filtres", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(profile => profile.id === client.global.get("carrierId")), "Les espaces de bordure sont ignorés");
+    });
+%}
+
+### Consulter un planning vide
+GET {{base}}/mon-planning?from={{tripDate}}&to={{tripDate}}
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Consulter un planning vide", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.slots.length === 0, "Aucun créneau initial");
+    });
+%}
+
+### Refuser une heure hors grille
+PUT {{base}}/mon-planning/creneaux
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"date":"{{tripDate}}","time":"09:30","available":true}
+
+> {%
+    client.test("Refuser une heure hors grille", function () {
+        client.assert(response.status === 400, "HTTP 400 attendu, reçu " + response.status);
+    });
+%}
+
+### Publier le créneau de 9 h
+PUT {{base}}/mon-planning/creneaux
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"date":"{{tripDate}}","time":"09:00","available":true}
+
+> {%
+    client.test("Publier le créneau de 9 h", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+
+### Publier le créneau de 10 h
+PUT {{base}}/mon-planning/creneaux
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"date":"{{tripDate}}","time":"10:00","available":true}
+
+> {%
+    client.test("Publier le créneau de 10 h", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+
+### Lire les créneaux publics
+GET {{base}}/profils/{{carrierId}}/creneaux?from={{tripDate}}&to={{tripDate}}
+
+> {%
+    client.test("Lire les créneaux publics", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.map(slot => slot.time).join(",") === "09:00,10:00", "Les deux créneaux sont disponibles");
+    });
+%}
+
+### Refuser une demande dont le volume ne contient que des espaces Unicode
+POST {{base}}/demandes
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"fromCity":"Tunis","toCity":"Sousse","date":"{{tripDate}}","volumeDescription":"\u00a0\u202f"}
+
+> {%
+    client.test("Refuser une demande dont le volume ne contient que des espaces Unicode", function () {
+        client.assert(response.status === 400, "HTTP 400 attendu, reçu " + response.status);
+    });
+%}
+
+### Créer une demande avec créneau
+POST {{base}}/demandes
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"fromCity":"Tunis","toCity":"Sousse","date":"{{tripDate}}","time":"09:00","volumeDescription":"Deux cartons","transporterId":"{{carrierId}}"}
+
+> {%
+    client.test("Créer une demande avec créneau", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.assert(response.body.status === "OPEN" && response.body.revision === 0, "Demande ouverte à la révision zéro");
+        client.global.set("requestId", response.body.id);
+    });
+%}
+
+### Lire les demandes de l’étudiant
+GET {{base}}/demandes
+Authorization: Bearer {{studentToken}}
+
+> {%
+    client.test("Lire les demandes de l’étudiant", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(request => request.id === client.global.get("requestId")), "Demande visible par son auteur");
+    });
+%}
+
+### Étudiant tiers exclu de la demande
+GET {{base}}/demandes
+Authorization: Bearer {{outsiderToken}}
+
+> {%
+    client.test("Étudiant tiers exclu de la demande", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.every(request => request.id !== client.global.get("requestId")), "Demande masquée au tiers");
+    });
+%}
+
+### Créer une offre
+POST {{base}}/demandes/{{requestId}}/offres
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"price":70,"requestRevision":0}
+
+> {%
+    client.test("Créer une offre", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.assert(response.body.status === "PENDING", "Offre en attente");
+        client.global.set("firstOfferId", response.body.id);
+    });
+%}
+
+### Retirer le créneau au planning
+PUT {{base}}/mon-planning/creneaux
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"date":"{{tripDate}}","time":"09:00","available":false}
+
+> {%
+    client.test("Retirer le créneau au planning", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+
+### Renvoyer la demande inchangée après retrait du créneau
+PUT {{base}}/demandes/{{requestId}}
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"fromCity":"Tunis","toCity":"Sousse","date":"{{tripDate}}","time":"09:00","volumeDescription":"Deux cartons","transporterId":"{{carrierId}}","requestRevision":0}
+
+> {%
+    client.test("Renvoyer la demande inchangée après retrait du créneau", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.revision === 0 && response.body.time === "09:00", "Demande inchangée sans nouvelle révision");
+    });
+%}
+
+### Lire l’offre après sauvegarde sans changement
+GET {{base}}/offres
+Authorization: Bearer {{studentToken}}
+
+> {%
+    client.test("Lire l’offre après sauvegarde sans changement", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(offer => offer.id === client.global.get("firstOfferId") && offer.status === "PENDING"), "L’offre reste en attente");
+    });
+%}
+
+### Modifier la demande et choisir le créneau disponible
+PUT {{base}}/demandes/{{requestId}}
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"fromCity":"Tunis","toCity":"Sfax","date":"{{tripDate}}","time":"10:00","volumeDescription":"Deux cartons","transporterId":"{{carrierId}}","requestRevision":0}
+
+> {%
+    client.test("Modifier la demande et choisir le créneau disponible", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.toCity === "Sfax" && response.body.revision === 1, "Destination et révision mises à jour");
+    });
+%}
+
+### Refuser un devis pour une ancienne révision
+POST {{base}}/demandes/{{requestId}}/offres
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"price":70,"requestRevision":0}
+
+> {%
+    client.test("Refuser un devis pour une ancienne révision", function () {
+        client.assert(response.status === 409, "HTTP 409 attendu, reçu " + response.status);
+    });
+%}
+
+### Créer l’offre pour la demande modifiée
+POST {{base}}/demandes/{{requestId}}/offres
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"price":85,"requestRevision":1}
+
+> {%
+    client.test("Créer l’offre pour la demande modifiée", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.global.set("offerId", response.body.id);
+    });
+%}
+
+### Réserver à partir de l’offre
+POST {{base}}/reservations
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"offerId":"{{offerId}}","time":"10:00"}
+
+> {%
+    client.test("Réserver à partir de l’offre", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.assert(response.body.status === "BOOKED" && response.body.toCity === "Sfax", "Réservation confirmée avec la destination modifiée");
+        client.global.set("bookingId", response.body.id);
+    });
+%}
+
+### Réessayer la réservation sans doublon
+POST {{base}}/reservations
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"offerId":"{{offerId}}","time":"10:00"}
+
+> {%
+    client.test("Réessayer la réservation sans doublon", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.assert(response.body.id === client.global.get("bookingId"), "Même identifiant de réservation");
+    });
+%}
+
+### Consulter la réservation côté transporteur
+GET {{base}}/reservations
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Consulter la réservation côté transporteur", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(booking => booking.id === client.global.get("bookingId") && !booking.own), "Réservation visible par le transporteur");
+    });
+%}
+
+### Afficher la réservation au planning du transporteur
+GET {{base}}/mon-planning?from={{tripDate}}&to={{tripDate}}
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Afficher la réservation au planning du transporteur", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.reservations.some(booking => booking.id === client.global.get("bookingId") && booking.time === "10:00"), "La réservation figure au planning");
+    });
+%}
+
+### Masquer le créneau réservé dans les disponibilités publiques
+GET {{base}}/profils/{{carrierId}}/creneaux?from={{tripDate}}&to={{tripDate}}
+
+> {%
+    client.test("Masquer le créneau réservé dans les disponibilités publiques", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.every(slot => slot.time !== "10:00"), "Le créneau réservé est indisponible");
+    });
+%}
+
+### Empêcher une double réservation directe
+POST {{base}}/reservations
+Authorization: Bearer {{outsiderToken}}
+Content-Type: application/json
+
+{"fromCity":"Tunis","toCity":"Sousse","date":"{{tripDate}}","time":"10:00","volumeDescription":"Deux cartons","transporterId":"{{carrierId}}"}
+
+> {%
+    client.test("Empêcher une double réservation directe", function () {
+        client.assert(response.status === 409, "HTTP 409 attendu, reçu " + response.status);
+    });
+%}
+
+### Bloquer la suppression d’un créneau réservé
+PUT {{base}}/mon-planning/creneaux
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"date":"{{tripDate}}","time":"10:00","available":false}
+
+> {%
+    client.test("Bloquer la suppression d’un créneau réservé", function () {
+        client.assert(response.status === 409, "HTTP 409 attendu, reçu " + response.status);
+    });
+%}
+
+### Ouvrir la conversation du transporteur
+POST {{base}}/conversations
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"kind":"transporter","id":"{{carrierId}}"}
+
+> {%
+    client.test("Ouvrir la conversation du transporteur", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.global.set("chatId", response.body.id);
+    });
+%}
+
+### Retrouver la même conversation depuis la demande
+POST {{base}}/conversations
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"kind":"request","id":"{{requestId}}"}
+
+> {%
+    client.test("Retrouver la même conversation depuis la demande", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.id === client.global.get("chatId"), "Conversation partagée avec la demande");
+    });
+%}
+
+### Retrouver la même conversation depuis l’offre
+POST {{base}}/conversations
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"kind":"quote","id":"{{offerId}}"}
+
+> {%
+    client.test("Retrouver la même conversation depuis l’offre", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.id === client.global.get("chatId"), "Conversation partagée avec l’offre");
+    });
+%}
+
+### Retrouver la même conversation depuis la réservation
+POST {{base}}/conversations
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"kind":"reservation","id":"{{bookingId}}"}
+
+> {%
+    client.test("Retrouver la même conversation depuis la réservation", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.id === client.global.get("chatId"), "Conversation partagée avec la réservation");
+    });
+%}
+
+### Envoyer un message
+POST {{base}}/conversations/{{chatId}}/messages
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"text":"  Bonjour, transport de test.  "}
+
+> {%
+    client.test("Envoyer un message", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.assert(response.body.mine && response.body.text === "Bonjour, transport de test.", "Message enregistré et espaces de bord retirés");
+    });
+%}
+
+### Refuser un message composé uniquement d’espaces Unicode
+POST {{base}}/conversations/{{chatId}}/messages
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"text":"\u2003\u00a0"}
+
+> {%
+    client.test("Refuser un message composé uniquement d’espaces Unicode", function () {
+        client.assert(response.status === 400, "HTTP 400 attendu, reçu " + response.status);
+    });
+%}
+
+### Refuser un message vide
+POST {{base}}/conversations/{{chatId}}/messages
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"text":"   "}
+
+> {%
+    client.test("Refuser un message vide", function () {
+        client.assert(response.status === 400, "HTTP 400 attendu, reçu " + response.status);
+    });
+%}
+
+### Lire les messages comme transporteur
+GET {{base}}/conversations/{{chatId}}/messages
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Lire les messages comme transporteur", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(message => !message.mine && message.text === "Bonjour, transport de test."), "Message étudiant visible par le transporteur");
+    });
+%}
+
+### Refuser la lecture des messages par un tiers
+GET {{base}}/conversations/{{chatId}}/messages
+Authorization: Bearer {{outsiderToken}}
+
+> {%
+    client.test("Refuser la lecture des messages par un tiers", function () {
+        client.assert(response.status === 404, "HTTP 404 attendu, reçu " + response.status);
+    });
+%}
+
+### Lister les conversations
+GET {{base}}/conversations
+Authorization: Bearer {{studentToken}}
+
+> {%
+    client.test("Lister les conversations", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(chat => chat.id === client.global.get("chatId") && chat.lastMessage === "Bonjour, transport de test."), "Dernier message visible dans la liste");
+    });
+%}
+
+### Refuser l’annulation par un tiers
+PATCH {{base}}/reservations/{{bookingId}}/annulation
+Authorization: Bearer {{outsiderToken}}
+
+> {%
+    client.test("Refuser l’annulation par un tiers", function () {
+        client.assert(response.status === 404, "HTTP 404 attendu, reçu " + response.status);
+    });
+%}
+
+### Annuler la réservation
+PATCH {{base}}/reservations/{{bookingId}}/annulation
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Annuler la réservation", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+
+### Vérifier l’état annulé
+GET {{base}}/reservations
+Authorization: Bearer {{studentToken}}
+
+> {%
+    client.test("Vérifier l’état annulé", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.some(booking => booking.id === client.global.get("bookingId") && booking.status === "CANCELLED"), "Annulation persistée");
+    });
+%}
+
+### Vérifier le retour du créneau après annulation
+GET {{base}}/profils/{{carrierId}}/creneaux?from={{tripDate}}&to={{tripDate}}
+
+> {%
+    client.test("Vérifier le retour du créneau après annulation", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.map(slot => slot.time).join(",") === "10:00", "Créneau à nouveau disponible");
+    });
+%}
+
+### Réserver directement le créneau libéré
+POST {{base}}/reservations
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"fromCity":"Tunis","toCity":"Sousse","date":"{{tripDate}}","time":"10:00","volumeDescription":"Deux cartons","transporterId":"{{carrierId}}"}
+
+> {%
+    client.test("Réserver directement le créneau libéré", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.assert(response.body.status === "BOOKED", "Réservation directe confirmée");
+        client.global.set("directBookingId", response.body.id);
+    });
+%}
+
+### Annuler la réservation directe
+PATCH {{base}}/reservations/{{directBookingId}}/annulation
+Authorization: Bearer {{studentToken}}
+
+> {%
+    client.test("Annuler la réservation directe", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+
+### Créer une demande ouverte à supprimer
+POST {{base}}/demandes
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{"fromCity":"Tunis","toCity":"Ariana","date":"{{tripDate}}","volumeDescription":"Un carton"}
+
+> {%
+    client.test("Créer une demande ouverte à supprimer", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.global.set("deletableRequestId", response.body.id);
+    });
+%}
+
+### Déposer une offre en attente sur la demande à supprimer
+POST {{base}}/demandes/{{deletableRequestId}}/offres
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"price":70,"requestRevision":0}
+
+> {%
+    client.test("Déposer une offre en attente sur la demande à supprimer", function () {
+        client.assert(response.status === 201, "HTTP 201 attendu, reçu " + response.status);
+        client.global.set("deletableOfferId", response.body.id);
+    });
+%}
+
+### Supprimer la demande ouverte
+DELETE {{base}}/demandes/{{deletableRequestId}}
+Authorization: Bearer {{studentToken}}
+
+> {%
+    client.test("Supprimer la demande ouverte", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+
+### Vérifier que la demande est supprimée
+GET {{base}}/demandes
+Authorization: Bearer {{studentToken}}
+
+> {%
+    client.test("Vérifier que la demande est supprimée", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.every(request => request.id !== client.global.get("deletableRequestId")), "Demande supprimée de la liste");
+    });
+%}
+
+### Vérifier que l’offre associée est supprimée
+GET {{base}}/offres
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Vérifier que l’offre associée est supprimée", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.every(offer => offer.id !== client.global.get("deletableOfferId")), "Offre supprimée de la liste");
+    });
+%}
+
+### Désactiver le profil
+DELETE {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Désactiver le profil", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+
+### Vérifier la désactivation côté propriétaire
+GET {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Vérifier la désactivation côté propriétaire", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.active === false, "Profil inactif");
+    });
+%}
+
+### Vérifier que le profil n’est plus public
+GET {{base}}/profils/{{carrierId}}
+
+> {%
+    client.test("Vérifier que le profil n’est plus public", function () {
+        client.assert(response.status === 404, "HTTP 404 attendu, reçu " + response.status);
+    });
+%}
+
+### Réactiver le profil sans changer son identifiant
+PUT {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+Content-Type: application/json
+
+{"name":"Transport test CRUD","phone":"+21612345678","city":"Tunis","zones":"Ariana","vehicle":"Camionnette","capacity":5,"baseRate":52.5,"availability":"Chaque jour","helperIncluded":true}
+
+> {%
+    client.test("Réactiver le profil sans changer son identifiant", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.id === client.global.get("carrierId") && response.body.active, "Le même profil est de nouveau actif");
+    });
+%}
+
+### Vérifier que le profil réactivé est visible publiquement
+GET {{base}}/profils/{{carrierId}}
+
+> {%
+    client.test("Vérifier que le profil réactivé est visible publiquement", function () {
+        client.assert(response.status === 200, "HTTP 200 attendu, reçu " + response.status);
+        client.assert(response.body.active, "Le profil actif est public");
+    });
+%}
+
+### Désactiver de nouveau le profil de test
+DELETE {{base}}/mon-profil
+Authorization: Bearer {{carrierToken}}
+
+> {%
+    client.test("Désactiver de nouveau le profil de test", function () {
+        client.assert(response.status === 204, "HTTP 204 attendu, reçu " + response.status);
+    });
+%}
+

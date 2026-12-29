@@ -271,6 +271,36 @@ Les comptes de démonstration suivants sont pré-chargés dans le Realm Keycloak
 | 📦 **MinIO Console** | `minioadmin` | `minioadmin` | `http://localhost:9001` → Buckets S3 |
 | 🔐 **Keycloak Admin** | `admin` | `admin` | `http://localhost:8085` → Gestion Realm `tsh` |
 
+### Données de démonstration locales
+
+Démarrez PostgreSQL et Keycloak avec Docker, puis Eureka, Gateway, User, Housing,
+Colocation et Transport. Depuis la racine du projet, lancez le chargement avec
+PowerShell.
+
+```powershell
+.\Backend\seed-demo.ps1
+```
+
+Le script ajoute des comptes dans Keycloak et PostgreSQL, publie des exemples
+de transport via l’API et charge les catalogues de logements et de colocation.
+Il peut être relancé sur la même base. Si votre installation utilise un autre
+mot de passe d’administration Keycloak, configurez `KEYCLOAK_ADMIN_PASSWORD`
+dans la session PowerShell.
+
+Les comptes de démonstration ci-dessous utilisent le mot de passe `TshDemo2026!`
+sur l’environnement local.
+
+| Rôle | Comptes |
+|---|---|
+| Étudiants | `etudiant1@demo.tsh.tn` à `etudiant5@demo.tsh.tn` |
+| Propriétaires | `proprietaire1@demo.tsh.tn` à `proprietaire3@demo.tsh.tn` |
+| Transporteurs | `transporteur1@demo.tsh.tn` à `transporteur4@demo.tsh.tn` |
+
+Retrouvez les annonces sur `/logements`, les profils étudiants sur `/colocation`
+et les transporteurs sur `/demenagement`. Connectez-vous avec un étudiant ou
+un transporteur pour consulter les demandes, les devis et la réservation
+d’exemple. La console `/admin` affiche les comptes par rôle.
+
 ---
 
 ## 🧪 Tests & Collection Postman

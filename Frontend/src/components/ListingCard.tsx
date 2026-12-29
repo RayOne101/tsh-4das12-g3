@@ -85,7 +85,7 @@ export function ListingCard({
           <span className="inline-flex items-center gap-1.5">
             <Bath className="size-3.5" /> {listing.rooms > 1 ? 2 : 1} sdb
           </span>
-          <Rating value={listing.rating} count={listing.reviews} />
+          {listing.reviews > 0 && <Rating value={listing.rating} count={listing.reviews} />}
         </div>
 
         <div className="mt-4 flex items-end justify-between border-t border-ink/[0.07] pt-4">

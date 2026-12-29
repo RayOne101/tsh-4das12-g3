@@ -46,11 +46,11 @@ export const shortDate = (iso: string) =>
 
 export interface Owner {
   name: string
-  initials: string
-  avatar: string
+  initials?: string
+  avatar: string | null
   verified: boolean
-  since: string
-  responseTime: string
+  since?: string
+  responseTime?: string
 }
 
 export interface Listing {
@@ -72,7 +72,7 @@ export interface Listing {
   amenities: string[]
   owner: Owner
   description: string
-  badge?: string
+  badge?: string | null
   match?: number
   status?: ListingStatus
   views?: number
@@ -752,45 +752,37 @@ export const moderationQueue: ModerationItem[] = [
 export const adminUsers = [
   {
     id: 'u1',
-    name: 'Amel Ben Salah',
+    nom: 'Amel Ben Salah',
     email: 'amel.bensalah@tsh.tn',
-    role: 'Propriétaire',
-    verified: true,
-    status: 'Actif',
-    joined: '2023-04-12',
-    listings: 6,
+    role: 'ROLE_PROPRIETAIRE',
+    verifie: true,
+    telephone: null,
   },
   {
     id: 'u2',
-    name: 'Yasmine Chaabane',
+    nom: 'Yasmine Chaabane',
     email: 'yasmine.c@tsh.tn',
-    role: 'Étudiante',
-    verified: true,
-    status: 'Actif',
-    joined: '2025-09-02',
-    listings: 0,
+    role: 'ROLE_USER',
+    verifie: true,
+    telephone: null,
   },
   {
     id: 'u3',
-    name: 'Nadia Ferchichi',
+    nom: 'Nadia Ferchichi',
     email: 'nadia.f@example.tn',
-    role: 'Propriétaire',
-    verified: false,
-    status: 'En attente',
-    joined: '2026-11-14',
-    listings: 1,
+    role: 'ROLE_PROPRIETAIRE',
+    verifie: false,
+    telephone: null,
   },
   {
     id: 'u4',
-    name: 'Slim Jaziri',
+    nom: 'Slim Jaziri',
     email: 'slim.j@example.tn',
-    role: 'Propriétaire',
-    verified: false,
-    status: 'En attente',
-    joined: '2026-10-01',
-    listings: 4,
+    role: 'ROLE_PROPRIETAIRE',
+    verifie: false,
+    telephone: null,
   },
-]
+] as const
 
 export const testimonials = [
   {

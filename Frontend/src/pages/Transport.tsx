@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  BarChart3,
   CalendarDays,
   Check,
   FileText,
@@ -9,12 +10,13 @@ import {
   Plus,
   SlidersHorizontal,
   Truck,
-  X,
 } from 'lucide-react'
 import { TransportContactLink, TransportRequestCards, TransportReservationCards } from '@/components/TransportActivityCards'
 import { TransportCalendar } from '@/components/TransportCalendar'
+import { TransportDashboard } from '@/components/TransportDashboard'
 import { TransportCancelReservationDialog } from '@/components/TransportCancelReservationDialog'
 import { TransportDeleteDialog } from '@/components/TransportDeleteDialog'
+import { TransportFilters } from '@/components/TransportFilters'
 import { TransportMoveDialog, type MoveAction, type MoveForm } from '@/components/TransportMoveDialog'
 import { TransportPanel, TransportPanelBody } from '@/components/TransportPanel'
 import { TransportProfileEditor, type TransportProfileForm } from '@/components/TransportProfileEditor'
@@ -28,14 +30,26 @@ import {
   searchTransportProfiles,
   type TransportProfile,
 } from '@/lib/api'
-import { TND } from '@/lib/data'
 import { useToast } from '@/lib/toast'
 import {
-  acceptTransportQuote,
+  countActiveTransportFilters,
+  defaultTransportFilters,
+  filterTransportProfiles,
+  filterTransportRequests,
+  filterTransportReservations,
+  sortProfiles,
+  type TransportFilterTab,
+  type TransportFilterState,
+} from '@/lib/transportFilters'
+import { TRANSPORT_PAYMENT_PATH, type TransportPaymentDraft } from '@/lib/transportPayments'
+import {
   cancelTransportReservation,
   createTransportRequest,
   deleteTransportRequest,
   demoProfilesKey,
+  formatTransportDate,
+  formatTransportPrice,
+  getAvailableTransportSlots,
   getTransportActivity,
   readDemoProfiles,
   saveDemoProfile,
@@ -52,8 +66,8 @@ function initialOffer(name = ''): TransportProfileForm {
   return {
     name,
     phone: '+216 ',
-    city: 'Tunis',
-    zones: 'Grand Tunis',
+    city: '',
+    zones: '',
     vehicle: 'Fourgonnette utilitaire',
     capacity: '10',
     baseRate: '50',
@@ -94,28 +108,25 @@ function profileForm(profile: TransportProfile | null, name?: string) {
   return { ...profile, phone: profile.phone ?? '', capacity: String(profile.capacity), baseRate: String(profile.baseRate) }
 }
 
-type CatalogTab = 'transporters' | 'requests' | 'reservations'
-
-function matchesCity(move: { fromCity: string; toCity: string }, search: string) {
-  const city = search.toLowerCase()
-  return move.fromCity.toLowerCase().includes(city) || move.toCity.toLowerCase().includes(city)
-}
+type CatalogTab = 'transporters' | 'calendar' | 'dashboard' | 'requests' | 'reservations'
 
 export function Transport() {
-  const { session, addTransporterRole } = useAuth()
+  const { session, addTransporterRole, authEnabled } = useAuth()
   const { toast } = useToast()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
 
-  const [selectedTab, setSelectedTab] = useState<CatalogTab>('transporters')
   const [transporters, setTransporters] = useState<TransportProfile[]>([])
   const [activity, setActivity] = useState<{ account: string; data: TransportActivity } | null>(null)
   const [activityRevision, setActivityRevision] = useState(0)
   const [activityError, setActivityError] = useState('')
   const [activityLoading, setActivityLoading] = useState(false)
-  const [selectedCity, setSelectedCity] = useState('Toutes')
-  const [onlyWithHelper, setOnlyWithHelper] = useState(false)
-  const [vehicleFilter, setVehicleFilter] = useState('')
+  const [filters, setFilters] = useState<TransportFilterState>(defaultTransportFilters)
+  const [availableOnDate, setAvailableOnDate] = useState<Set<string> | null>(null)
+  const [slotCheckLoading, setSlotCheckLoading] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const updateFilters = (changes: Partial<TransportFilterState>) => setFilters((current) => ({ ...current, ...changes }))
+  const resetFilters = () => setFilters(defaultTransportFilters)
   const catalogScroll = useRef<HTMLDivElement>(null)
   const [listRevision, setListRevision] = useState(0)
   const [listError, setListError] = useState('')
@@ -139,6 +150,7 @@ export function Transport() {
   const name = session?.name
   const profileResult = account === undefined ? undefined : ownProfiles[account]
   const ownProfile = profileResult?.profile ?? null
+  const ownProfileId = ownProfile?.id
   const profileLoading = !USE_MOCKS && account !== undefined && !profileResult
   const hasTransportRole = Boolean(session?.roles.includes('transporter'))
   const isCarrier = hasTransportRole || Boolean(ownProfile)
@@ -146,23 +158,41 @@ export function Transport() {
   const hasStudentRole = Boolean(session?.roles.some((role) => role === 'student' || role === 'user'))
   const canRequest = hasStudentRole && !session?.roles.includes('admin')
     && !canManageProfile && !profileLoading && !profileResult?.error
-  const canViewActivity = Boolean(canRequest || ownProfile)
-  const activeTab = canViewActivity ? selectedTab : 'transporters'
-  const showOfferEditor = offerOpen && canManageProfile && activeTab === 'transporters'
+  const canBook = account !== undefined
+  const canContact = !USE_MOCKS && authEnabled && !profileLoading
+  const requestedTab = params.get('tab')
+  const linkedRequest = requestedTab === 'requests' ? params.get('request') : null
+  const linkedReservation = requestedTab === 'reservations' ? params.get('reservation') : null
+  const linkedTarget = linkedRequest ?? linkedReservation
+  const canViewRequests = Boolean(canRequest || ownProfile || (canBook && linkedRequest))
+  const profileTab = isCarrier ? 'calendar' : 'transporters'
+  const activeTab = canBook ? (
+    requestedTab === 'transporters' || requestedTab === 'reservations' || ((requestedTab === 'calendar' || requestedTab === 'dashboard') && isCarrier)
+    || (requestedTab === 'requests' && canViewRequests) ? requestedTab : profileTab
+  ) : 'transporters'
+  const showOfferEditor = offerOpen && canManageProfile && activeTab === profileTab
   const showRequestForm = canRequest && (moveAction?.kind === 'request' || moveAction?.kind === 'editRequest')
   const showQuoteForm = ownProfile?.active && moveAction?.kind === 'quote'
-  const inlineAction = showRequestForm || showQuoteForm ? moveAction : null
-  const showCalendar = isCarrier && activeTab === 'transporters' && !showOfferEditor && !inlineAction
-  const showTransporterList = !isCarrier && activeTab === 'transporters' && !showOfferEditor && !inlineAction
-  const requestsTitle = canRequest ? 'Mes demandes' : 'Demandes d’étudiants'
-  const reservationsTitle = canRequest ? 'Mes réservations' : 'Réservations reçues'
+  const showBookingForm = canBook && moveAction?.kind === 'book'
+  const inlineAction = showRequestForm || showQuoteForm || showBookingForm ? moveAction : null
+  const showCalendar = activeTab === 'calendar' && !showOfferEditor && !inlineAction
+  const showDashboard = activeTab === 'dashboard' && !showOfferEditor && !inlineAction
+  const isWideView = showCalendar || showDashboard
+  const showTransporterList = activeTab === 'transporters' && !showOfferEditor && !inlineAction
+  const catalogLoading = listLoading || profileLoading
+  const catalogProfileError = canManageProfile ? profileResult?.error : undefined
+  const requestsTitle = canRequest || !ownProfile ? 'Mes demandes' : 'Demandes d’étudiants'
   const tabs = [
-    { id: 'transporters', title: isCarrier ? 'Calendrier' : 'Transporteurs', icon: isCarrier ? CalendarDays : Truck },
+    { id: 'calendar', title: 'Calendrier', icon: CalendarDays },
+    { id: 'dashboard', title: 'Statistiques', icon: BarChart3 },
+    { id: 'transporters', title: 'Transporteurs', icon: Truck },
     { id: 'requests', title: requestsTitle, icon: Package },
-    { id: 'reservations', title: reservationsTitle, icon: CalendarDays },
+    { id: 'reservations', title: isCarrier ? 'Réservations' : 'Mes réservations', icon: CalendarDays },
   ] as const
-  const currentTab = tabs.find(({ id }) => id === activeTab) ?? tabs[0]
-  const cityFilter = selectedCity === 'Toutes' ? '' : selectedCity.trim()
+  const visibleTabs = tabs.filter(({ id }) => id === 'transporters'
+    || ((id === 'calendar' || id === 'dashboard') && isCarrier) || (id === 'requests' && canViewRequests) || (id === 'reservations' && canBook))
+  const currentTab = tabs.find(({ id }) => id === activeTab) ?? tabs[1]
+  const cityFilter = filters.city.trim() === 'Toutes' ? '' : filters.city.trim()
   const createProfile = params.get('profil') === 'creer'
 
   useEffect(() => {
@@ -184,7 +214,6 @@ export function Transport() {
     setOfferOpen(false)
     setMoveAction(null)
     setReservationToCancel(null)
-    setSelectedTab('transporters')
     setOfferError('')
     if (USE_MOCKS || account === undefined) return
     const request = new AbortController()
@@ -209,17 +238,19 @@ export function Transport() {
     if (!createProfile || !canManageProfile || profileLoading || profileResult?.error) return
     setOfferErrors({})
     setOfferForm(profileForm(ownProfile, name))
-    setSelectedTab('transporters')
     setOfferOpen(true)
     setParams((current) => {
       const next = new URLSearchParams(current)
       next.delete('profil')
+      next.delete('request')
+      next.delete('reservation')
+      next.set('tab', profileTab)
       return next
     }, { replace: true })
-  }, [createProfile, canManageProfile, profileLoading, profileResult?.error, ownProfile, name, setParams])
+  }, [createProfile, canManageProfile, profileLoading, profileResult?.error, ownProfile, name, profileTab, setParams])
 
   useEffect(() => {
-    if (account === undefined || !canViewActivity || activeTab === 'transporters') return
+    if (account === undefined || (activeTab !== 'requests' && activeTab !== 'reservations' && activeTab !== 'dashboard')) return
     const request = new AbortController()
     setActivityLoading(true)
     setActivityError('')
@@ -236,19 +267,27 @@ export function Transport() {
         if (!request.signal.aborted) setActivityLoading(false)
       })
     return () => request.abort()
-  }, [account, activeTab, activityRevision, canViewActivity, name, ownProfile])
+  }, [account, activeTab, activityRevision, linkedTarget, name, ownProfile])
+
+  useEffect(() => {
+    if (!linkedTarget) return
+    setMoveAction(null)
+    setOfferOpen(false)
+  }, [linkedTarget])
 
   useEffect(() => {
     if (USE_MOCKS || !showTransporterList) return
     const request = new AbortController()
-    const filters = new URLSearchParams({
+    const query = new URLSearchParams({
       city: cityFilter,
-      vehicle: vehicleFilter.trim(),
-      helperIncluded: String(onlyWithHelper),
+      vehicle: filters.vehicle.trim(),
+      helperIncluded: String(filters.onlyWithHelper),
+      maxRate: String(filters.maxBudget),
+      minCapacity: String(filters.minCapacity),
     })
     setListLoading(true)
     setListError('')
-    searchTransportProfiles(filters, request.signal)
+    searchTransportProfiles(query, request.signal)
       .then((profiles) => {
         if (!request.signal.aborted) setTransporters(profiles)
       })
@@ -262,7 +301,7 @@ export function Transport() {
         if (!request.signal.aborted) setListLoading(false)
       })
     return () => request.abort()
-  }, [cityFilter, vehicleFilter, onlyWithHelper, listRevision, showTransporterList])
+  }, [cityFilter, filters.vehicle, filters.onlyWithHelper, filters.maxBudget, filters.minCapacity, listRevision, showTransporterList])
 
   useEffect(() => {
     if (USE_MOCKS || !showTransporterList) return
@@ -273,26 +312,90 @@ export function Transport() {
 
   useEffect(() => {
     catalogScroll.current?.scrollTo({ top: 0 })
-  }, [cityFilter, vehicleFilter, onlyWithHelper])
+  }, [filters.city, filters.date, filters.maxBudget, filters.minCapacity, filters.vehicle, filters.onlyWithHelper])
+
+  const candidateTransporters = useMemo(() => {
+    if (profileLoading || catalogProfileError) return []
+    const source = USE_MOCKS
+      ? Object.values(ownProfiles).flatMap(({ profile }) => profile?.active ? [profile] : [])
+      : transporters
+    return filterTransportProfiles(source.filter(({ id }) => id !== ownProfileId), filters, null, 'recommended')
+  }, [transporters, filters, ownProfiles, ownProfileId, profileLoading, catalogProfileError])
+
+  const candidateIdsKey = candidateTransporters.map(({ id }) => id).join(',')
+  useEffect(() => {
+    setAvailableOnDate(null)
+    if (!filters.date || !showTransporterList || !candidateIdsKey) {
+      setSlotCheckLoading(false)
+      return
+    }
+    const ids = candidateIdsKey.split(',')
+    const controller = new AbortController()
+    let cancelled = false
+    setSlotCheckLoading(true)
+    Promise.all(ids.map(async (id) => {
+      try {
+        const slots = await getAvailableTransportSlots(id, filters.date, filters.date, controller.signal)
+        return slots.length > 0 ? id : null
+      } catch {
+        return null
+      }
+    })).then((results) => {
+      if (!cancelled) setAvailableOnDate(new Set(results.filter((id): id is string => id !== null)))
+    }).finally(() => {
+      if (!cancelled) setSlotCheckLoading(false)
+    })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [filters.date, showTransporterList, candidateIdsKey, listRevision])
 
   const filteredTransporters = useMemo(() => {
-    if (!USE_MOCKS) return transporters
-    const city = cityFilter.toLowerCase()
-    const vehicle = vehicleFilter.trim().toLowerCase()
-    return Object.values(ownProfiles).flatMap(({ profile }) => {
-      if (!profile?.active) return []
-      const matchesLocation = !city || profile.city.toLowerCase() === city || profile.zones.toLowerCase().includes(city)
-      const matchesVehicle = profile.vehicle.toLowerCase().includes(vehicle)
-      const matchesHelper = !onlyWithHelper || profile.helperIncluded
-      return matchesLocation && matchesVehicle && matchesHelper ? [profile] : []
-    })
-  }, [transporters, cityFilter, onlyWithHelper, vehicleFilter, ownProfiles])
+    const sorted = sortProfiles(candidateTransporters, filters.sort)
+    if (filters.date && filters.onlyAvailableOnDate && availableOnDate && !slotCheckLoading) {
+      return sorted.filter(({ id }) => availableOnDate.has(id))
+    }
+    if (!filters.date || !availableOnDate || slotCheckLoading) return sorted
+    return [...sorted.filter(({ id }) => availableOnDate.has(id)), ...sorted.filter(({ id }) => !availableOnDate.has(id))]
+  }, [candidateTransporters, filters.date, filters.onlyAvailableOnDate, filters.sort, availableOnDate, slotCheckLoading])
 
   const currentActivity = activity?.account === account ? activity?.data : undefined
-  const filteredRequests = currentActivity?.requests.filter((request) => (
-    request.status === 'OPEN' && matchesCity(request, cityFilter)
-  )) ?? []
-  const filteredReservations = currentActivity?.reservations.filter((reservation) => matchesCity(reservation, cityFilter)) ?? []
+  const filteredRequests = useMemo(() => {
+    const list = currentActivity?.requests ?? []
+    const filtered = filterTransportRequests(list.filter((request) => request.status === 'OPEN'), filters)
+    return linkedRequest ? [...filtered, ...list.filter((request) => request.id === linkedRequest)] : filtered
+  }, [currentActivity, filters, linkedRequest])
+  const filteredReservations = useMemo(() => {
+    const list = currentActivity?.reservations ?? []
+    const filtered = filterTransportReservations(list, filters)
+    return linkedReservation ? [...filtered, ...list.filter((reservation) => reservation.id === linkedReservation)] : filtered
+  }, [currentActivity, filters, linkedReservation])
+  const linkedCardId = linkedRequest && filteredRequests.some(({ id }) => id === linkedRequest)
+    ? `transport-request-${linkedRequest}`
+    : linkedReservation && filteredReservations.some(({ id }) => id === linkedReservation)
+      ? `transport-reservation-${linkedReservation}` : null
+
+  useEffect(() => {
+    if (!linkedCardId) return
+    const frame = requestAnimationFrame(() => {
+      const card = document.getElementById(linkedCardId)
+      card?.focus({ preventScroll: true })
+      card?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [linkedCardId])
+
+  function selectCatalogTab(tab: CatalogTab, target?: { reservationId?: string }) {
+    setParams((current) => {
+      const next = new URLSearchParams(current)
+      next.set('tab', tab)
+      next.delete('request')
+      if (target?.reservationId) next.set('reservation', target.reservationId)
+      else next.delete('reservation')
+      return next
+    }, { replace: true })
+  }
 
   function retryProfile() {
     if (account === undefined) return
@@ -309,7 +412,7 @@ export function Transport() {
     setOfferError('')
     setOfferErrors({})
     setOfferForm(profileForm(ownProfile, name))
-    setSelectedTab('transporters')
+    selectCatalogTab(profileTab)
     setOfferOpen(true)
   }
 
@@ -326,6 +429,9 @@ export function Transport() {
       case 'request':
         triggerId = inlineAction.transporter && `transport-quote-trigger-${inlineAction.transporter.id}`
         break
+      case 'book':
+        triggerId = `transport-book-trigger-${inlineAction.transporter.id}`
+        break
       case 'editRequest':
         triggerId = `transport-edit-request-trigger-${inlineAction.request.id}`
         break
@@ -333,7 +439,8 @@ export function Transport() {
         triggerId = `transport-send-quote-trigger-${inlineAction.request.id}`
         break
     }
-    const fallbackId = inlineAction.kind === 'request' ? 'transport-new-request' : 'transport-tab-requests'
+    const fallbackId = inlineAction.kind === 'request' ? 'transport-new-request'
+      : inlineAction.kind === 'book' ? 'transport-tab-transporters' : 'transport-tab-requests'
     setMoveAction(null)
     requestAnimationFrame(() => {
       const trigger = triggerId ? document.getElementById(triggerId) : null
@@ -413,6 +520,11 @@ export function Transport() {
     }
   }
 
+  function openPayment(draft: TransportPaymentDraft) {
+    setMoveAction(null)
+    navigate(TRANSPORT_PAYMENT_PATH, { state: { draft } })
+  }
+
   async function submitMove({ amount, ...details }: MoveForm) {
     if (!moveAction || account === undefined || moveBusy) return
     const demo = { email: account, name: name ?? '', profile: ownProfile }
@@ -426,16 +538,25 @@ export function Transport() {
             budget: amount ? Number(amount) : undefined,
             transporterId: moveAction.transporter?.id,
           }, demo, moveAction.transporter)
-          setSelectedTab('requests')
+          selectCatalogTab('requests')
           toast('Ta demande de devis a été envoyée.', 'success')
           break
+        case 'book':
+          if (!canBook) return
+          if (!details.time) throw new Error('Choisis un créneau libre.')
+          openPayment({
+            booking: { ...details, transporterId: moveAction.transporter.id, time: details.time },
+            transporterName: moveAction.transporter.name,
+            amount: moveAction.transporter.baseRate,
+          })
+          return
         case 'editRequest':
           if (!canRequest) return
           await updateTransportRequest(moveAction.request, {
             ...details,
             budget: amount ? Number(amount) : undefined,
           }, demo)
-          setSelectedTab('requests')
+          selectCatalogTab('requests')
           toast('Ta demande a été enregistrée.', 'success')
           break
         case 'quote':
@@ -450,10 +571,20 @@ export function Transport() {
         case 'accept':
           if (!canRequest) return
           if (!details.time) throw new Error('Choisis un créneau libre.')
-          await acceptTransportQuote(moveAction.quote.id, details.time, demo)
-          setSelectedTab('reservations')
-          toast('Ton transport a été réservé.', 'success')
-          break
+          openPayment({
+            booking: {
+              offerId: moveAction.quote.id,
+              fromCity: moveAction.request.fromCity,
+              toCity: moveAction.request.toCity,
+              date: moveAction.request.date,
+              time: details.time,
+              googleMapsUrl: details.googleMapsUrl,
+              furniturePhotos: details.furniturePhotos,
+            },
+            transporterName: moveAction.quote.transporterName,
+            amount: moveAction.quote.price,
+          })
+          return
       }
       setActivityRevision((revision) => revision + 1)
       setMoveAction(null)
@@ -501,23 +632,25 @@ export function Transport() {
       setReservationToCancel(null)
       toast('Réservation annulée.', 'success')
     } catch (error) {
-      setReservationCancelError(error instanceof ApiError && error.status === 404
-        ? 'Cette réservation est introuvable.'
-        : 'Impossible d’annuler la réservation. Réessaie.')
+      setReservationCancelError(error instanceof Error ? error.message : 'Impossible d’annuler la réservation. Réessaie.')
     } finally {
       setMoveBusy(false)
     }
   }
 
-  const cities = ['Toutes', 'Tunis', 'La Marsa', 'Ariana', 'Sousse', 'Monastir', 'Sfax']
+  const cities = useMemo(() => [
+    'Toutes',
+    ...new Set(['Tunis', 'La Marsa', 'Ariana', 'Sousse', 'Monastir', 'Sfax', ...transporters.map(({ city }) => city)]),
+  ], [transporters])
+  const vehicles = useMemo(() => [...new Set(transporters.map(({ vehicle }) => vehicle))], [transporters])
 
   const transporterFilters = activeTab === 'transporters'
+  const filterTab: TransportFilterTab = transporterFilters ? 'transporters'
+    : activeTab === 'requests' ? 'requests' : 'reservations'
   const visibleCount = transporterFilters ? filteredTransporters.length
     : activeTab === 'requests' ? filteredRequests.length : filteredReservations.length
   const resultLabel = transporterFilters ? 'profils' : activeTab === 'requests' ? 'demandes' : 'réservations'
-  const activeCount = (cityFilter ? 1 : 0)
-    + (transporterFilters && onlyWithHelper ? 1 : 0)
-    + (transporterFilters && vehicleFilter.trim() ? 1 : 0)
+  const activeCount = countActiveTransportFilters(filters, filterTab)
 
   return (
     <>
@@ -531,14 +664,13 @@ export function Transport() {
       </section>
 
       <section
-        data-fill-public-viewport
         className="mx-auto flex min-h-0 w-full max-w-[94rem] flex-1 flex-col px-5 py-3 sm:px-8 sm:py-4 [@media(max-height:500px)]:py-2"
       >
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] lg:grid-cols-[14rem_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)] lg:gap-x-6 lg:gap-y-3">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)] lg:gap-x-6 lg:gap-y-3">
           <div className={cn(
             'col-start-1 row-start-1 mb-2.5 flex flex-wrap items-center justify-between gap-2.5 lg:mb-0',
             inlineAction ? 'w-full max-w-4xl justify-self-center lg:col-span-2'
-              : (showCalendar || (isCarrier && showOfferEditor)) ? 'lg:col-span-2' : 'lg:col-start-2',
+              : (isWideView || (isCarrier && showOfferEditor)) ? 'lg:col-span-2' : 'lg:col-start-2',
           )}>
             <div
               role="group"
@@ -548,7 +680,7 @@ export function Transport() {
                 (showOfferEditor || inlineAction) && 'max-sm:[@media(max-height:500px)]:hidden',
               )}
             >
-              {tabs.filter(({ id }) => id === 'transporters' || canViewActivity).map(({ id, title, icon: Icon }) => {
+              {visibleTabs.map(({ id, title, icon: Icon }) => {
                 const selected = id === activeTab && !showOfferEditor && !inlineAction
                 return (
                   <button
@@ -559,7 +691,7 @@ export function Transport() {
                       setOfferOpen(false)
                       setOfferError('')
                       setMoveAction(null)
-                      setSelectedTab(id)
+                      selectCatalogTab(id)
                     }}
                     disabled={offerBusy || moveBusy}
                     aria-pressed={selected}
@@ -576,7 +708,7 @@ export function Transport() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {!showCalendar && !showOfferEditor && !inlineAction && (
+              {!isWideView && !showOfferEditor && !inlineAction && (
                 <button
                   type="button"
                   aria-expanded={filtersOpen}
@@ -632,88 +764,32 @@ export function Transport() {
             aria-label="Filtres de déménagement"
             className={cn(
               'col-start-1 row-start-2 min-h-0 overflow-y-auto overscroll-contain',
-              !showCalendar && !(isCarrier && showOfferEditor) && !inlineAction && 'lg:block',
-              filtersOpen && !showCalendar && !showOfferEditor && !inlineAction
-                ? 'mb-2.5 max-h-[min(34dvh,14rem)] lg:mb-0 lg:max-h-none' : 'hidden',
+              '[scrollbar-width:thin] [scrollbar-color:rgba(34,33,31,0.25)_transparent]',
+              'sticky top-[5.5rem] z-30 max-h-[min(60dvh,26rem)]',
+              'lg:top-[6rem] lg:self-start lg:max-h-[calc(100dvh-7rem)]',
+              !isWideView && !(isCarrier && showOfferEditor) && !inlineAction && 'lg:block',
+              filtersOpen && !isWideView && !showOfferEditor && !inlineAction
+                ? 'mb-2.5 max-h-[min(60dvh,26rem)] lg:mb-0' : 'hidden',
             )}
           >
-            <div className="rounded-[1.6rem] border border-ink/[0.06] bg-white p-4 lg:p-5">
-              <div className="mb-5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <p className="text-[13px] font-semibold">Filtres</p>
-                  {activeCount > 0 && (
-                    <span className="rounded-full bg-clay-soft px-2 py-0.5 text-[10px] font-semibold text-clay-deep">
-                      {activeCount}
-                    </span>
-                  )}
-                </div>
-                <span className="text-[11.5px] font-medium text-ink-soft">
-                  <strong className="text-ink">{visibleCount}</strong> {resultLabel}
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                <label htmlFor="transport-city-filter" className="field-label">
-                  Ville / Zone
-                </label>
-                <input
-                  id="transport-city-filter"
-                  className="field"
-                  value={selectedCity === 'Toutes' ? '' : selectedCity}
-                  onChange={(event) => setSelectedCity(event.target.value || 'Toutes')}
-                  placeholder="Toutes les villes"
-                  list="transport-filter-cities"
-                />
-                <datalist id="transport-filter-cities">
-                  {cities.filter((city) => city !== 'Toutes').map((city) => <option value={city} key={city} />)}
-                </datalist>
-              </div>
-
-              {transporterFilters && (
-                <div className="mt-4 space-y-2 border-t border-ink/[0.06] pt-4">
-                  <label htmlFor="transport-vehicle-filter" className="field-label">Véhicule</label>
-                  <input
-                    id="transport-vehicle-filter"
-                    className="field"
-                    value={vehicleFilter}
-                    onChange={(event) => setVehicleFilter(event.target.value)}
-                    placeholder="Ex. Fourgonnette"
-                  />
-                  <label className="flex cursor-pointer items-center gap-2 pt-1 text-[12.5px] text-ink-soft transition hover:text-ink">
-                    <input
-                      type="checkbox"
-                      checked={onlyWithHelper}
-                      onChange={(e) => setOnlyWithHelper(e.target.checked)}
-                      className="size-4 rounded border-ink/20 accent-[#d07a3b]"
-                    />
-                    Aide au portage incluse
-                  </label>
-                </div>
-              )}
-
-              {activeCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCity('Toutes')
-                    if (transporterFilters) {
-                      setOnlyWithHelper(false)
-                      setVehicleFilter('')
-                    }
-                  }}
-                  className="mt-6 flex w-full items-center justify-center gap-1.5 rounded-xl border border-ink/10 py-2.5 text-[12px] font-semibold text-ink-soft transition hover:border-ink/25 hover:text-ink"
-                >
-                  <X className="size-3.5" />
-                  Réinitialiser les filtres
-                </button>
-              )}
-            </div>
+            <TransportFilters
+              tab={filterTab}
+              value={filters}
+              onChange={updateFilters}
+              onReset={resetFilters}
+              resultCount={visibleCount}
+              resultLabel={resultLabel}
+              cities={cities}
+              vehicles={vehicles}
+              slotCheckLoading={slotCheckLoading}
+              slotsAvailableCount={filters.date && transporterFilters ? availableOnDate?.size ?? 0 : null}
+            />
           </aside>
 
           <div className={cn(
             'col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col lg:row-start-2',
             inlineAction ? 'w-full max-w-4xl justify-self-center lg:col-span-2'
-              : (showCalendar || (isCarrier && showOfferEditor)) ? 'lg:col-span-2' : 'lg:col-start-2',
+              : (isWideView || (isCarrier && showOfferEditor)) ? 'lg:col-span-2' : 'lg:col-start-2',
           )}>
             {inlineAction ? (
               <TransportMoveDialog
@@ -729,7 +805,6 @@ export function Transport() {
                 error={offerError}
                 status={ownProfile ? (ownProfile.active ? 'active' : 'inactive') : 'new'}
                 busy={offerBusy}
-                cities={cities.filter((city) => city !== 'Toutes')}
                 onChange={(changes) => setOfferForm((form) => ({ ...form, ...changes }))}
                 onSave={handleSaveOffer}
                 onCancel={closeOffer}
@@ -740,10 +815,30 @@ export function Transport() {
                 id="transport-catalog"
                 title={currentTab.title}
                 icon={currentTab.icon}
-                illustration={!showCalendar}
+                description={showDashboard ? 'Vue d’ensemble de tes réservations, revenus et devis.' : undefined}
+                illustration={!isWideView}
               >
-                <TransportPanelBody key={activeTab} label={currentTab.title} bodyRef={catalogScroll}>
-                  {showCalendar ? (
+                <TransportPanelBody key={activeTab} label={currentTab.title} bodyRef={catalogScroll} compact={isWideView}>
+                  {showDashboard ? (
+                    profileLoading ? <p role="status" className="text-sm text-ink-soft">Chargement du profil…</p>
+                      : profileResult?.error ? (
+                        <div className="space-y-2">
+                          <p role="alert" className="text-sm text-red-700">{profileResult.error}</p>
+                          <button type="button" className="btn-ghost btn-sm" onClick={retryProfile}>Réessayer</button>
+                        </div>
+                      ) : (
+                        <TransportDashboard
+                          profile={ownProfile}
+                          activity={currentActivity}
+                          loading={activityLoading}
+                          error={activityError}
+                          revision={activityRevision}
+                          onRetry={() => setActivityRevision((revision) => revision + 1)}
+                          onCreateProfile={openOffer}
+                          onOpenTab={(tab, target) => selectCatalogTab(tab, target)}
+                        />
+                      )
+                  ) : showCalendar ? (
                     profileLoading ? <p role="status" className="text-sm text-ink-soft">Chargement du profil…</p>
                       : profileResult?.error ? (
                         <div className="space-y-2">
@@ -753,7 +848,7 @@ export function Transport() {
                       ) : <TransportCalendar profile={ownProfile} revision={activityRevision} onCreateProfile={openOffer} />
                   ) : showTransporterList ? (
                     <>
-                      {listLoading && <p role="status" className="text-sm text-ink-soft">Chargement des profils…</p>}
+                      {catalogLoading && <p role="status" className="text-sm text-ink-soft">Chargement des profils…</p>}
                       {listError && (
                         <div className="space-y-2">
                           <p role="alert" className="text-sm text-red-700">{listError}</p>
@@ -769,7 +864,7 @@ export function Transport() {
                         </div>
                       )}
                       {offerError && <p role="alert" className="text-sm text-red-700">{offerError}</p>}
-                      {!listLoading && !listError && filteredTransporters.length === 0 && (
+                      {!catalogLoading && !listError && !catalogProfileError && filteredTransporters.length === 0 && (
                         <p className="text-sm text-ink-soft">
                           {activeCount > 0 ? 'Aucun transporteur ne correspond à la recherche.' : 'Aucun transporteur disponible pour le moment.'}
                         </p>
@@ -794,6 +889,19 @@ export function Transport() {
                                   </p>
                                 </div>
                               </div>
+
+                              {filters.date && availableOnDate && !slotCheckLoading && (
+                                <p className={cn(
+                                  'mt-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold',
+                                  availableOnDate.has(transporter.id)
+                                    ? 'bg-sage/15 text-sage'
+                                    : 'bg-ink/[0.05] text-ink-soft',
+                                )}>
+                                  {availableOnDate.has(transporter.id)
+                                    ? `Disponible le ${formatTransportDate(filters.date)}`
+                                    : `Aucun créneau le ${formatTransportDate(filters.date)}`}
+                                </p>
+                              )}
 
                               {/* Vehicle specs */}
                               <div className="mt-4 rounded-xl bg-cream/70 p-3 text-[11.5px]">
@@ -822,25 +930,40 @@ export function Transport() {
                             {/* Bottom CTA & Price */}
                             <div className="mt-5 border-t border-ink/[0.06] pt-3.5">
                               <div className="mb-3 flex items-baseline justify-between">
-                                <span className="text-[11px] text-ink-soft">À partir de</span>
+                                <span className="text-[11px] text-ink-soft">Tarif de réservation</span>
                                 <span className="text-[18px] font-semibold text-clay-deep">
-                                  {TND(transporter.baseRate)}
+                                  {formatTransportPrice(transporter.baseRate)}
                                   <span className="text-[10px] font-normal text-ink-soft"> / trajet</span>
                                 </span>
                               </div>
 
-                              {canRequest && (
+                              {(canBook || canContact) && (
                                 <div className="flex flex-wrap gap-2">
-                                  <TransportContactLink kind="transporter" id={transporter.id} name={transporter.name} className="flex-1 rounded-xl" />
-                                  <button
-                                    id={`transport-quote-trigger-${transporter.id}`}
-                                    type="button"
-                                    onClick={() => setMoveAction({ kind: 'request', transporter })}
-                                    className="btn-ink btn-sm flex-1 rounded-xl"
-                                  >
-                                    <FileText className="size-3.5" aria-hidden="true" />
-                                    Réserver
-                                  </button>
+                                  {canBook && (
+                                    <button
+                                      id={`transport-book-trigger-${transporter.id}`}
+                                      type="button"
+                                      onClick={() => setMoveAction({ kind: 'book', transporter })}
+                                      className="btn-ink btn-sm grow rounded-xl"
+                                    >
+                                      <CalendarDays className="size-3.5" aria-hidden="true" />
+                                      Réserver
+                                    </button>
+                                  )}
+                                  {canContact && (
+                                    <TransportContactLink kind="transporter" id={transporter.id} name={transporter.name} className="grow rounded-xl" />
+                                  )}
+                                  {canRequest && (
+                                    <button
+                                      id={`transport-quote-trigger-${transporter.id}`}
+                                      type="button"
+                                      onClick={() => setMoveAction({ kind: 'request', transporter })}
+                                      className="btn-ghost btn-sm grow rounded-xl"
+                                    >
+                                      <FileText className="size-3.5" aria-hidden="true" />
+                                      Demander un devis
+                                    </button>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -859,6 +982,11 @@ export function Transport() {
                           </button>
                         </div>
                       )}
+                      {linkedTarget && currentActivity && !linkedCardId && !activityLoading && !activityError && (
+                        <p role="status" className="mb-3 text-sm text-ink-soft">
+                          {linkedRequest ? 'Cette demande n’est plus disponible.' : 'Cette réservation n’est plus disponible.'}
+                        </p>
+                      )}
                       {!activityLoading && !activityError && visibleCount === 0 && (
                         <p className="text-sm text-ink-soft">
                           {activeTab === 'requests'
@@ -869,6 +997,7 @@ export function Transport() {
                       {activeTab === 'requests' ? (
                         <TransportRequestCards
                           requests={filteredRequests}
+                          highlightedId={linkedRequest}
                           quotes={currentActivity?.quotes ?? []}
                           canSendQuote={ownProfile?.active === true}
                           canReserve={canRequest}
@@ -885,6 +1014,7 @@ export function Transport() {
                       ) : (
                         <TransportReservationCards
                           reservations={filteredReservations}
+                          highlightedId={linkedReservation}
                           onCancel={(reservation) => {
                             setReservationCancelError('')
                             setReservationToCancel(reservation)

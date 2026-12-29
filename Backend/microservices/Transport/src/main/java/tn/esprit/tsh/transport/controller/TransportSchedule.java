@@ -49,6 +49,10 @@ class TransportSchedule {
                     SELECT 1 FROM transport_bookings b
                     WHERE b.transporter_id = s.transporter_id AND b.trip_date = s.slot_date AND b.status = 'BOOKED'
                       AND (b.trip_time IS NULL OR b.trip_time = s.slot_time)
+                    UNION ALL
+                    SELECT 1 FROM transport_checkouts c
+                    WHERE c.transporter_id = s.transporter_id AND c.trip_date = s.slot_date
+                      AND c.trip_time = s.slot_time AND c.status = 'PENDING'
                 )
                 """ + SLOT_ORDER, id, range)
                 .param("today", now.toLocalDate()).param("now", now.toLocalTime())
@@ -100,7 +104,10 @@ class TransportSchedule {
         return jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM transport_bookings
                     WHERE transporter_id = :id AND trip_date = :date AND status = 'BOOKED'
-                      AND (trip_time IS NULL OR trip_time = :time))
+                      AND (trip_time IS NULL OR trip_time = :time)
+                    UNION ALL
+                    SELECT 1 FROM transport_checkouts
+                    WHERE transporter_id = :id AND trip_date = :date AND trip_time = :time AND status = 'PENDING')
                 """)
                 .param("id", id).param("date", date).param("time", time).query(Boolean.class).single();
     }

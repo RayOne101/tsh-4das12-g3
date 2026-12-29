@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS housing_listings (
+    id VARCHAR(120) PRIMARY KEY,
+    owner_id UUID NOT NULL REFERENCES utilisateurs(id),
+    title VARCHAR(180) NOT NULL,
+    city VARCHAR(80) NOT NULL,
+    district VARCHAR(120) NOT NULL,
+    price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
+    kind VARCHAR(20) NOT NULL CHECK (kind IN ('appartement', 'studio', 'chambre', 'colocation')),
+    rooms INTEGER NOT NULL CHECK (rooms > 0),
+    surface INTEGER NOT NULL CHECK (surface > 0),
+    floor VARCHAR(80) NOT NULL,
+    images VARCHAR(1024) ARRAY NOT NULL CHECK (CARDINALITY(images) > 0),
+    verified BOOLEAN NOT NULL DEFAULT FALSE,
+    rating NUMERIC(2, 1) NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
+    reviews INTEGER NOT NULL DEFAULT 0 CHECK (reviews >= 0),
+    available DATE NOT NULL,
+    amenities VARCHAR(120) ARRAY NOT NULL,
+    description TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'publiee' CHECK (status IN ('publiee', 'en_attente', 'suspendue'))
+);

@@ -20,6 +20,8 @@ import { PageHeader, Panel } from '@/components/AppBits'
 import { ButtonLink } from '@/components/ButtonLink'
 import { EmptyState, StatCard } from '@/components/ui'
 import { listings, furniture, TND, type ListingStatus } from '@/lib/data'
+import { USE_MOCKS } from '@/lib/api'
+import { useOwnHousingListings } from '@/lib/housing'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -118,9 +120,27 @@ const statusMeta: Record<ListingStatus, { label: string; className: string }> = 
 export function MyListings() {
   const { toast } = useToast()
 
-  const [items, setItems] = useState<UnifiedMyItem[]>(initialItems)
+  const { listings: housing, loading, error } = useOwnHousingListings()
+  const [mockItems, setItems] = useState<UnifiedMyItem[]>(initialItems)
   const [selectedCategory, setSelectedCategory] = useState<UnifiedCategory>('toutes')
   const [statusTab, setStatusTab] = useState<'toutes' | ListingStatus>('toutes')
+
+  const items = useMemo<UnifiedMyItem[]>(() => {
+    if (USE_MOCKS) return mockItems
+    return housing.map((listing) => ({
+      id: listing.id,
+      title: listing.title,
+      category: listing.kind === 'colocation' ? 'colocation' : 'logements',
+      price: listing.price,
+      priceSuffix: '/ mois',
+      city: listing.city,
+      image: listing.image,
+      status: listing.status ?? 'publiee',
+      views: 0,
+      messages: 0,
+      detailLink: `/logements/${listing.id}`,
+    }))
+  }, [housing, mockItems])
 
   const filtered = useMemo(() => {
     return items.filter((item) => {
@@ -164,13 +184,13 @@ export function MyListings() {
         eyebrow="Gestion de mes annonces"
         title={
           <>
-            Mes annonces &amp; services
+            {USE_MOCKS ? 'Mes annonces et services' : 'Mes annonces'}
             <span className="ml-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-ink/10 px-1.5 align-middle text-[12px] font-semibold tracking-normal text-ink-soft">
               {items.length}
             </span>
           </>
         }
-        description="Gère toutes les offres que tu as publiées sur la plateforme (logements, colocations, meubles d'occasion ou services de transport)."
+        description={USE_MOCKS ? 'Consulte tes offres publiées sur la plateforme.' : 'Consulte tes annonces de logement et de colocation.'}
         actions={
           <ButtonLink to="/app/annonces/nouvelle" variant="ink" className="btn-sm">
             <Plus className="size-3.5" />
@@ -181,16 +201,20 @@ export function MyListings() {
 
       {/* KPI Stats */}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Vues totales" value="836" hint="sur tes annonces" icon={<Eye className="size-4" />} />
-        <StatCard label="Messages reçus" value="32" hint="demandes d'acheteurs/locataires" icon={<MessageSquare className="size-4" />} />
-        <StatCard label="Taux de réponse" value="100 %" hint="rapide" icon={<TrendingUp className="size-4" />} />
+        {USE_MOCKS && <>
+          <StatCard label="Vues totales" value="836" hint="sur tes annonces" icon={<Eye className="size-4" />} />
+          <StatCard label="Messages reçus" value="32" hint="demandes d'acheteurs/locataires" icon={<MessageSquare className="size-4" />} />
+          <StatCard label="Taux de réponse" value="100 %" hint="rapide" icon={<TrendingUp className="size-4" />} />
+        </>}
         <StatCard label="Annonces actives" value={String(items.filter((i) => i.status === 'publiee').length)} hint="visibles sur le site" icon={<ShieldCheck className="size-4" />} />
       </div>
 
       {/* Category Filter Pills (Logements, Colocation, Meubles, Déménagement) */}
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-b border-ink/[0.08] pb-4">
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['toutes', 'logements', 'colocation', 'meubles', 'demenagement'] as const).map((cat) => {
+          {(USE_MOCKS
+            ? (['toutes', 'logements', 'colocation', 'meubles', 'demenagement'] as const)
+            : (['toutes', 'logements', 'colocation'] as const)).map((cat) => {
             const Icon = categoryIcons[cat]
             return (
               <button
@@ -239,12 +263,16 @@ export function MyListings() {
 
       {/* Items list */}
       <Panel className="mt-4" padded={false}>
-        {filtered.length === 0 ? (
+        {loading ? (
+          <p role="status" className="p-8 text-sm text-ink-soft">Chargement de tes annonces…</p>
+        ) : error ? (
+          <p role="alert" className="p-8 text-sm text-rust">{error}</p>
+        ) : filtered.length === 0 ? (
           <div className="p-8">
             <EmptyState
               icon={<Package className="size-6" />}
               title="Aucune annonce trouvée dans cette catégorie"
-              description="Tu n'as pas encore déposé d'annonce ici. Dépose une offre en quelques secondes !"
+              description="Tes annonces s’afficheront ici dès qu’elles seront enregistrées."
               action={
                 <ButtonLink to="/app/annonces/nouvelle" variant="ink" className="btn-sm">
                   <Plus className="size-3.5" />
@@ -260,11 +288,13 @@ export function MyListings() {
                 key={item.id}
                 className="relative flex flex-wrap items-center gap-4 p-4 transition hover:bg-cream/40 sm:flex-nowrap"
               >
-                {item.image && (
+                {item.image && (USE_MOCKS || item.status === 'publiee' ? (
                   <Link to={item.detailLink} className="shrink-0">
                     <img src={item.image} alt="" className="size-16 rounded-xl object-cover sm:size-20" />
                   </Link>
-                )}
+                ) : (
+                  <img src={item.image} alt="" className="size-16 shrink-0 rounded-xl object-cover sm:size-20" />
+                ))}
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -282,23 +312,25 @@ export function MyListings() {
                     <span className="text-[10px] text-ink-soft">{item.city}</span>
                   </div>
 
-                  <Link to={item.detailLink}>
-                    <p className="mt-1 truncate text-[14px] font-semibold hover:text-clay-deep">
+                  {USE_MOCKS || item.status === 'publiee' ? (
+                    <Link to={item.detailLink} className="mt-1 block truncate text-[14px] font-semibold hover:text-clay-deep">
                       {item.title}
-                    </p>
-                  </Link>
+                    </Link>
+                  ) : (
+                    <p className="mt-1 truncate text-[14px] font-semibold">{item.title}</p>
+                  )}
                 </div>
 
                 {/* Stats */}
-                <div className="hidden w-20 text-center sm:block">
+                {USE_MOCKS && <div className="hidden w-20 text-center sm:block">
                   <p className="text-[13px] font-semibold">{item.views}</p>
                   <p className="text-[9px] uppercase tracking-[0.08em] text-ink-soft">vues</p>
-                </div>
+                </div>}
 
-                <div className="hidden w-20 text-center sm:block">
+                {USE_MOCKS && <div className="hidden w-20 text-center sm:block">
                   <p className="text-[13px] font-semibold">{item.messages}</p>
                   <p className="text-[9px] uppercase tracking-[0.08em] text-ink-soft">messages</p>
-                </div>
+                </div>}
 
                 {/* Price */}
                 <div className="w-24 text-right">
@@ -308,14 +340,17 @@ export function MyListings() {
 
                 {/* Actions */}
                 <div className="flex items-center gap-1">
-                  <Link
-                    to={item.detailLink}
-                    title="Voir l'annonce"
-                    className="grid size-8 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
-                  >
-                    <ArrowUpRight className="size-4" />
-                  </Link>
+                  {(USE_MOCKS || item.status === 'publiee') && (
+                    <Link
+                      to={item.detailLink}
+                      title="Voir l'annonce"
+                      className="grid size-8 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
+                    >
+                      <ArrowUpRight className="size-4" />
+                    </Link>
+                  )}
 
+                  {USE_MOCKS && <>
                   <button
                     type="button"
                     title="Modifier l'annonce"
@@ -342,6 +377,7 @@ export function MyListings() {
                   >
                     <Trash2 className="size-3.5" />
                   </button>
+                  </>}
                 </div>
               </div>
             ))}

@@ -9,11 +9,13 @@ import {
   User,
   X,
 } from 'lucide-react'
+import { USE_MOCKS } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { conversations } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { Brand } from '@/components/Brand'
 import { ButtonLink } from '@/components/ButtonLink'
+import { TransportHeaderAlerts } from '@/components/TransportHeaderAlerts'
 
 const links = [
   { to: '/', label: 'Logements', end: true },
@@ -22,16 +24,18 @@ const links = [
   { to: '/demenagement', label: 'Déménagement', end: false },
 ]
 
+const demoUnreadMessages = USE_MOCKS
+  ? conversations.reduce((total, { unread }) => total + (unread ?? 0), 0)
+  : 0
+
 export function SiteHeader() {
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
-  const { session, isAuthenticated, logout } = useAuth()
+  const { session, isAuthenticated, authEnabled, logout } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const userMenuRef = useRef<HTMLDivElement>(null)
-
-  const unreadMessages = conversations.reduce((acc, c) => acc + (c.unread ?? 0), 0)
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24)
@@ -101,34 +105,31 @@ export function SiteHeader() {
             ))}
           </nav>
 
-          <div className="hidden items-center gap-2 md:flex">
-            {/* Icon shortcuts — only when logged in */}
+          <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
             {isAuthenticated && (
-              <div className="flex items-center gap-1 rounded-full border border-ink/[0.08] bg-white/70 p-1 backdrop-blur">
-                <Link
-                  to="/app/messages"
-                  title="Messages"
-                  className="relative grid size-8 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
-                >
-                  <MessageSquare className="size-4" />
-                  {unreadMessages > 0 && (
-                    <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-clay text-[8.5px] font-bold text-ink ring-1 ring-white">
-                      {unreadMessages}
-                    </span>
-                  )}
-                </Link>
+              <div className="flex items-center gap-1 rounded-full border border-ink/[0.08] bg-white/70 p-1">
+                <TransportHeaderAlerts
+                  key={session?.email}
+                  live={authEnabled && !USE_MOCKS}
+                  demoMessageCount={demoUnreadMessages}
+                  onOpen={() => {
+                    setOpen(false)
+                    setUserMenuOpen(false)
+                  }}
+                />
                 <Link
                   to="/app/contrats"
                   title="Contrats & paiements"
-                  className="grid size-8 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
+                  aria-label="Contrats et paiements"
+                  className="hidden size-8 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink md:grid"
                 >
-                  <FileText className="size-4" />
+                  <FileText className="size-4" aria-hidden="true" />
                 </Link>
               </div>
             )}
 
             {isAuthenticated ? (
-              <div className="relative" ref={userMenuRef}>
+              <div className="relative hidden md:block" ref={userMenuRef}>
                 <button
                   type="button"
                   onClick={() => setUserMenuOpen((v) => !v)}
@@ -182,21 +183,21 @@ export function SiteHeader() {
                 )}
               </div>
             ) : (
-              <ButtonLink to="/connexion" variant="ink" className="btn-sm">
+              <ButtonLink to="/connexion" variant="ink" className="btn-sm max-md:hidden">
                 Se connecter
               </ButtonLink>
             )}
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            aria-label={open ? 'Fermer le menu' : 'Ouvrir le menu'}
-            className="grid size-10 place-items-center rounded-full bg-white text-ink md:hidden"
-          >
-            {open ? <X className="size-5" /> : <Menu className="size-5" />}
-          </button>
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              aria-label={open ? 'Fermer le menu' : 'Ouvrir le menu'}
+              className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-ink md:hidden"
+            >
+              {open ? <X className="size-5" /> : <Menu className="size-5" />}
+            </button>
+          </div>
         </div>
       </header>
 

@@ -34,21 +34,18 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
     private final DemandeMeubleRepository demandeRepository;
     private final UserClient userClient;
     private final MarketplaceEventProducer eventProducer;
-    private final INotificationMeubleService notificationService;
 
     @Autowired
     public PaiementMeubleServiceImpl(PaiementMeubleRepository paiementRepository,
                                      AnnonceMeubleRepository annonceRepository,
                                      DemandeMeubleRepository demandeRepository,
                                      @Autowired(required = false) UserClient userClient,
-                                     @Autowired(required = false) MarketplaceEventProducer eventProducer,
-                                     @Autowired(required = false) INotificationMeubleService notificationService) {
+                                     @Autowired(required = false) MarketplaceEventProducer eventProducer) {
         this.paiementRepository = paiementRepository;
         this.annonceRepository = annonceRepository;
         this.demandeRepository = demandeRepository;
         this.userClient = userClient;
         this.eventProducer = eventProducer;
-        this.notificationService = notificationService;
     }
 
     @Override
@@ -116,33 +113,6 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
         }
 
         PaiementMeuble saved = paiementRepository.save(paiement);
-        if (notificationService != null) {
-            boolean payeDirect = saved.getStatut() == StatutPaiement.PAYE;
-            notificationService.notifier(
-                    annonce.getVendeurId(),
-                    acheteurId,
-                    nomOfficiel,
-                    annonce.getId(),
-                    annonce.getTitre(),
-                    TypeNotificationMeuble.PAIEMENT_RECU,
-                    payeDirect ? "Paiement reçu !" : "Réservation à la livraison",
-                    payeDirect
-                            ? nomOfficiel + " a payé " + annonce.getPrix() + " DT pour « " + annonce.getTitre() + " » (réf. " + reference + ")"
-                            : nomOfficiel + " a réservé « " + annonce.getTitre() + " » à la livraison (réf. " + reference + ")",
-                    false);
-            notificationService.notifier(
-                    acheteurId,
-                    acheteurId,
-                    annonce.getVendeurNom(),
-                    annonce.getId(),
-                    annonce.getTitre(),
-                    TypeNotificationMeuble.PAIEMENT_EFFECTUE,
-                    payeDirect ? "Paiement effectué" : "Commande enregistrée",
-                    payeDirect
-                            ? "Votre paiement de " + annonce.getPrix() + " DT pour « " + annonce.getTitre() + " » est confirmé (réf. " + reference + ")"
-                            : "Votre commande à la livraison pour « " + annonce.getTitre() + " » est enregistrée (réf. " + reference + ")",
-                    true);
-        }
         if (eventProducer != null) {
             eventProducer.publierEvenement(
                     "PAIEMENT_EFFECTUE",

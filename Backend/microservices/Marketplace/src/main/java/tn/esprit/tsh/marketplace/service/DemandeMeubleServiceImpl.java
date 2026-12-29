@@ -15,7 +15,6 @@ import tn.esprit.tsh.marketplace.entity.AnnonceMeuble;
 import tn.esprit.tsh.marketplace.entity.DemandeMeuble;
 import tn.esprit.tsh.marketplace.entity.StatutDemande;
 import tn.esprit.tsh.marketplace.entity.StatutMeuble;
-import tn.esprit.tsh.marketplace.entity.TypeNotificationMeuble;
 import tn.esprit.tsh.marketplace.exception.ForbiddenException;
 import tn.esprit.tsh.marketplace.exception.ResourceNotFoundException;
 import tn.esprit.tsh.marketplace.mapper.DemandeMapper;
@@ -36,19 +35,16 @@ public class DemandeMeubleServiceImpl implements IDemandeMeubleService {
     private final AnnonceMeubleRepository annonceRepository;
     private final UserClient userClient;
     private final MarketplaceEventProducer eventProducer;
-    private final INotificationMeubleService notificationService;
 
     @Autowired
     public DemandeMeubleServiceImpl(DemandeMeubleRepository demandeRepository,
                                     AnnonceMeubleRepository annonceRepository,
                                     @Autowired(required = false) UserClient userClient,
-                                    @Autowired(required = false) MarketplaceEventProducer eventProducer,
-                                    @Autowired(required = false) INotificationMeubleService notificationService) {
+                                    @Autowired(required = false) MarketplaceEventProducer eventProducer) {
         this.demandeRepository = demandeRepository;
         this.annonceRepository = annonceRepository;
         this.userClient = userClient;
         this.eventProducer = eventProducer;
-        this.notificationService = notificationService;
     }
 
     @Override
@@ -83,28 +79,6 @@ public class DemandeMeubleServiceImpl implements IDemandeMeubleService {
                 .build();
 
         DemandeMeuble saved = demandeRepository.save(demande);
-        if (notificationService != null) {
-            notificationService.notifier(
-                    annonce.getVendeurId(),
-                    demandeurId,
-                    nomOfficiel,
-                    annonce.getId(),
-                    annonce.getTitre(),
-                    TypeNotificationMeuble.DEMANDE_RECUE,
-                    "Nouvelle demande reçue",
-                    nomOfficiel + " souhaite « " + annonce.getTitre() + " » : " + saved.getMessage(),
-                    false);
-            notificationService.notifier(
-                    demandeurId,
-                    demandeurId,
-                    annonce.getVendeurNom(),
-                    annonce.getId(),
-                    annonce.getTitre(),
-                    TypeNotificationMeuble.DEMANDE_ENVOYEE,
-                    "Demande envoyée",
-                    "Votre demande pour « " + annonce.getTitre() + " » a été envoyée à " + annonce.getVendeurNom(),
-                    true);
-        }
         publier("DEMANDE_CREEE", saved);
         return DemandeMapper.toResponse(saved);
     }
@@ -170,40 +144,6 @@ public class DemandeMeubleServiceImpl implements IDemandeMeubleService {
         }
 
         DemandeMeuble saved = demandeRepository.save(demande);
-        if (notificationService != null) {
-            notificationService.notifier(
-                    saved.getDemandeurId(),
-                    vendeurId,
-                    annonce.getVendeurNom(),
-                    annonce.getId(),
-                    annonce.getTitre(),
-                    TypeNotificationMeuble.DEMANDE_ACCEPTEE,
-                    "Demande acceptée !",
-                    annonce.getVendeurNom() + " a accepté votre demande pour « " + annonce.getTitre() + " »",
-                    false);
-            notificationService.notifier(
-                    vendeurId,
-                    vendeurId,
-                    saved.getDemandeurNom(),
-                    annonce.getId(),
-                    annonce.getTitre(),
-                    TypeNotificationMeuble.DEMANDE_ACCEPTEE,
-                    "Demande acceptée",
-                    "Vous avez accepté la demande de " + saved.getDemandeurNom() + " pour « " + annonce.getTitre() + " »",
-                    true);
-            for (DemandeMeuble autre : autres) {
-                notificationService.notifier(
-                        autre.getDemandeurId(),
-                        vendeurId,
-                        annonce.getVendeurNom(),
-                        annonce.getId(),
-                        annonce.getTitre(),
-                        TypeNotificationMeuble.DEMANDE_REFUSEE,
-                        "Demande clôturée",
-                        "L'annonce « " + annonce.getTitre() + " » a été réservée pour une autre demande",
-                        false);
-            }
-        }
         publier("DEMANDE_ACCEPTEE", saved);
         return DemandeMapper.toResponse(saved);
     }
@@ -220,19 +160,6 @@ public class DemandeMeubleServiceImpl implements IDemandeMeubleService {
         }
         demande.setStatut(StatutDemande.REFUSEE);
         DemandeMeuble saved = demandeRepository.save(demande);
-        if (notificationService != null) {
-            AnnonceMeuble annonce = saved.getAnnonce();
-            notificationService.notifier(
-                    saved.getDemandeurId(),
-                    vendeurId,
-                    annonce.getVendeurNom(),
-                    annonce.getId(),
-                    annonce.getTitre(),
-                    TypeNotificationMeuble.DEMANDE_REFUSEE,
-                    "Demande refusée",
-                    annonce.getVendeurNom() + " a refusé votre demande pour « " + annonce.getTitre() + " »",
-                    false);
-        }
         publier("DEMANDE_REFUSEE", saved);
         return DemandeMapper.toResponse(saved);
     }
@@ -249,19 +176,6 @@ public class DemandeMeubleServiceImpl implements IDemandeMeubleService {
         }
         demande.setStatut(StatutDemande.ANNULEE);
         DemandeMeuble saved = demandeRepository.save(demande);
-        if (notificationService != null) {
-            AnnonceMeuble annonce = saved.getAnnonce();
-            notificationService.notifier(
-                    annonce.getVendeurId(),
-                    demandeurId,
-                    saved.getDemandeurNom(),
-                    annonce.getId(),
-                    annonce.getTitre(),
-                    TypeNotificationMeuble.DEMANDE_ANNULEE,
-                    "Demande annulée",
-                    saved.getDemandeurNom() + " a annulé sa demande pour « " + annonce.getTitre() + " »",
-                    false);
-        }
         publier("DEMANDE_ANNULEE", saved);
         return DemandeMapper.toResponse(saved);
     }

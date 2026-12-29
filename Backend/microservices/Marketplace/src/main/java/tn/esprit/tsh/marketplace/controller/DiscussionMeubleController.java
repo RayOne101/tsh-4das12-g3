@@ -1,6 +1,8 @@
 package tn.esprit.tsh.marketplace.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -19,6 +21,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/meubles")
 @Tag(name = "Discussions meubles", description = "Messagerie directe entre acheteur/interessant et vendeur (don, echange, questions)")
+@ApiResponse(responseCode = "401", description = "Jeton JWT manquant ou invalide")
 public class DiscussionMeubleController {
 
     private final IDiscussionMeubleService service;
@@ -29,6 +32,12 @@ public class DiscussionMeubleController {
 
     @PostMapping("/annonces/{annonceId}/messages")
     @Operation(summary = "Envoyer un message dans la discussion d'une annonce")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Message envoye"),
+            @ApiResponse(responseCode = "400", description = "Contenu vide ou destinataire manquant"),
+            @ApiResponse(responseCode = "403", description = "Seul l'acheteur peut demarrer la discussion"),
+            @ApiResponse(responseCode = "404", description = "Annonce introuvable")
+    })
     public ResponseEntity<MessageResponse> envoyer(@AuthenticationPrincipal Jwt jwt,
                                                    @PathVariable UUID annonceId,
                                                    @Valid @RequestBody MessageRequest dto) {
@@ -39,6 +48,11 @@ public class DiscussionMeubleController {
 
     @GetMapping("/annonces/{annonceId}/messages")
     @Operation(summary = "Lire l'historique d'une discussion sur une annonce")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Historique de la discussion"),
+            @ApiResponse(responseCode = "400", description = "Parametre interlocuteurId manquant cote vendeur"),
+            @ApiResponse(responseCode = "404", description = "Annonce introuvable")
+    })
     public ResponseEntity<List<MessageResponse>> conversation(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID annonceId,

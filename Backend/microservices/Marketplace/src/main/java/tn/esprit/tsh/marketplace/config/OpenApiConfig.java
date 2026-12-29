@@ -19,14 +19,17 @@ public class OpenApiConfig {
     private static final String SECURITY_SCHEME_NAME = "BearerAuth";
 
     @Bean
-    public OpenAPI marketplaceOpenApi(@Value("${server.port:8768}") String port) {
+    public OpenAPI marketplaceOpenApi(@Value("${server.port:8768}") String port,
+                                      @Value("${GATEWAY_PUBLIC_URL:http://localhost:8083}") String gatewayUrl) {
         return new OpenAPI()
                 .info(new Info()
                         .title("Marketplace Microservice API")
                         .version("1.0.0")
-                        .description("Marketplace de meubles d'occasion pour etudiants (Keycloak + Spring Security).")
+                        .description("Marketplace de meubles d'occasion pour etudiants (Keycloak JWT, MinIO, OpenFeign, Kafka).")
                         .contact(new Contact().name("TSH")))
-                .servers(List.of(new Server().url("http://localhost:" + port).description("Local")))
+                .servers(List.of(
+                        new Server().url(gatewayUrl).description("API Gateway (recommande)"),
+                        new Server().url("http://localhost:" + port).description("Local direct (Marketplace)")))
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME_NAME))
                 .components(new Components().addSecuritySchemes(
                         SECURITY_SCHEME_NAME,
@@ -34,6 +37,7 @@ public class OpenApiConfig {
                                 .name(SECURITY_SCHEME_NAME)
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
-                                .bearerFormat("JWT")));
+                                .bearerFormat("JWT")
+                                .description("Jeton JWT obtenu depuis Keycloak (realm tsh, client tsh-web)")));
     }
 }

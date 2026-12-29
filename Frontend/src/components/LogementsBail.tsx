@@ -25,10 +25,23 @@ export function AnnoncesBail({ choisir }: { choisir?: (id: string) => void }) {
     return () => ctrl.abort()
   }, [page, revision])
 
-  if (erreur) return <p role="alert">Impossible de charger les annonces. <button className="link-underline" onClick={() => reload(revision + 1)}>Réessayer</button></p>
-  if (!data) return <p role="status">Chargement des annonces…</p>
+  if (erreur) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/10 bg-white/80 px-4 py-3 text-sm text-ink-soft">
+        <span>Le service de location est en cours de synchronisation.</span>
+        <button type="button" className="btn-ghost btn-sm" onClick={() => reload(revision + 1)}>
+          Réessayer
+        </button>
+      </div>
+    )
+  }
+  if (!data) return <p role="status" className="text-sm text-ink-soft">Chargement des annonces…</p>
   return <>
-    {!data.content.length && <p>Aucune annonce publiée pour le moment.</p>}
+    {!data.content.length && (
+      <p className="rounded-2xl border border-ink/[0.07] bg-white/70 px-4 py-3 text-sm text-ink-soft">
+        Aucune annonce publiée pour le moment.
+      </p>
+    )}
     <div className={choisir ? 'space-y-2' : 'grid gap-3 md:grid-cols-2 xl:grid-cols-3'}>
       {data.content.map(item => {
         const info = <>

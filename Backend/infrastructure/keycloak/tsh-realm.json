@@ -10,6 +10,15 @@
   "resetPasswordAllowed": true,
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "noreply@tsh.tn",
+    "fromDisplayName": "TSH Platform",
+    "ssl": "false",
+    "starttls": "false",
+    "auth": "false"
+  },
   "accessTokenLifespan": 900,
   "ssoSessionIdleTimeout": 1800,
   "roles": {

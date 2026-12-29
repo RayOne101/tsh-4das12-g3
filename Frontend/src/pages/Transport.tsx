@@ -770,9 +770,17 @@ export function Transport() {
                       )}
                       {offerError && <p role="alert" className="text-sm text-red-700">{offerError}</p>}
                       {!listLoading && !listError && filteredTransporters.length === 0 && (
-                        <p className="text-sm text-ink-soft">
-                          {activeCount > 0 ? 'Aucun transporteur ne correspond à la recherche.' : 'Aucun transporteur disponible pour le moment.'}
-                        </p>
+                        <div className="rounded-[1.6rem] border border-ink/[0.07] bg-white p-8 text-center">
+                          <Truck className="mx-auto size-6 text-clay-deep" />
+                          <p className="mt-3 text-sm font-semibold text-ink">
+                            {activeCount > 0 ? 'Aucun transporteur ne correspond à la recherche' : 'Aucun transporteur disponible pour le moment'}
+                          </p>
+                          <p className="mt-1 text-xs text-ink-soft">
+                            {activeCount > 0
+                              ? 'Essaie d’élargir la ville ou le véhicule.'
+                              : 'Les transporteurs inscrits apparaîtront ici dès qu’ils publieront leur profil.'}
+                          </p>
+                        </div>
                       )}
                       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                         {filteredTransporters.map((transporter) => (

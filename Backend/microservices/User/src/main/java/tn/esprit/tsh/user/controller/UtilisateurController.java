@@ -63,7 +63,7 @@ public class UtilisateurController {
     public ResponseEntity<UtilisateurResponse> inscrire(
             @RequestParam("nom") String nom,
             @RequestParam("email") String email,
-            @RequestParam(value = "telephone", required = false) String telephone,
+            @RequestParam("telephone") String telephone,
             @RequestParam("password") String password,
             @RequestParam("file") MultipartFile fichier,
             @RequestParam(value = "role", required = false) String role) {
@@ -72,6 +72,9 @@ public class UtilisateurController {
         }
         if (email == null || !email.contains("@") || email.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Adresse email invalide");
+        }
+        if (telephone == null || telephone.replaceAll("\\D", "").length() < 8) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Numero de telephone invalide (8 chiffres minimum)");
         }
         if (password == null || !PASSWORD_POLICY.matcher(password).matches()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

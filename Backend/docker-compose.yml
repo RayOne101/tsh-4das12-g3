@@ -118,6 +118,33 @@ services:
     volumes:
       - ./infrastructure/keycloak/tsh-realm.json:/opt/keycloak/data/import/tsh-realm.json:ro
 
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: tsh-mailpit
+    restart: always
+    environment:
+      MP_WEBROOT: /mail/
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  keycloak-smtp-init:
+    image: curlimages/curl:8.11.1
+    container_name: tsh-keycloak-smtp-init
+    depends_on:
+      - keycloak
+      - mailpit
+    environment:
+      KC_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KC_PASS: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        until TOKEN=$$(curl -sf -X POST "http://keycloak:8080/realms/master/protocol/openid-connect/token" -d "grant_type=password" -d "client_id=admin-cli" -d "username=$$KC_ADMIN" -d "password=$$KC_PASS" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p') && [ -n "$$TOKEN" ]; do sleep 3; done
+        curl -sf -X PUT "http://keycloak:8080/admin/realms/tsh" -H "Authorization: Bearer $$TOKEN" -H "Content-Type: application/json" -d '{"resetPasswordAllowed":true,"smtpServer":{"host":"mailpit","port":"1025","from":"noreply@tsh.tn","fromDisplayName":"TSH Platform","ssl":"false","starttls":"false","auth":"false"}}'
+    restart: "no"
+
   # -------------------------------------------------------------
   # KAFKA (Bus de messages asynchrone - mode KRaft sans Zookeeper)
   # -------------------------------------------------------------

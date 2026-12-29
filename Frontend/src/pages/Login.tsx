@@ -4,6 +4,7 @@ import { ArrowRight, ArrowUpRight, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { Brand } from '@/components/Brand'
 import { useAuth } from '@/lib/auth'
 import type { Role } from '@/lib/data'
+import { KEYCLOAK_URL } from '@/lib/oidc'
 import { useToast } from '@/lib/toast'
 
 export function Login() {
@@ -72,9 +73,8 @@ export function Login() {
   // En mode démo (sans Keycloak), affiche juste un message.
   const handleForgotPassword = () => {
     if (authEnabled) {
-      const keycloakUrl = import.meta.env.VITE_KEYCLOAK_URL ?? 'http://localhost:8085'
       const realm = import.meta.env.VITE_KEYCLOAK_REALM ?? 'tsh'
-      window.location.href = `${keycloakUrl}/realms/${realm}/login-actions/reset-credentials?client_id=tsh-web`
+      window.location.href = `${KEYCLOAK_URL}/realms/${realm}/login-actions/reset-credentials?client_id=tsh-web`
     } else {
       toast('Mot de passe oublié — fonctionnel uniquement avec Keycloak démarré.', 'info')
     }

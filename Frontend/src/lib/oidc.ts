@@ -11,7 +11,7 @@
  */
 
 const rawKeycloakUrl = (import.meta.env.VITE_KEYCLOAK_URL ?? '').trim()
-const KEYCLOAK_URL = (
+export const KEYCLOAK_URL = (
   rawKeycloakUrl === 'auto' && typeof window !== 'undefined'
     ? window.location.origin
     : rawKeycloakUrl

@@ -135,6 +135,15 @@ class ContractApiIntegrationTest {
     }
 
     @Test
+    void swaggerProposeLeJetonKeycloak() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.security[0].bearerAuth").exists());
+    }
+
+    @Test
     void bailDepuisAnnonceSansSaisieManuelle() throws Exception {
         var body = """
                 {"logementId":"%s","dateDebut":"2027-01-01","dateFin":"2027-10-01"}

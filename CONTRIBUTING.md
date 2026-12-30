@@ -23,8 +23,8 @@ Avant de lancer votre microservice dans votre IDE (IntelliJ ou Eclipse) :
 # 1. Aller dans le dossier Backend
 cd Backend
 
-# 2. Démarrer Keycloak, PostgreSQL et MinIO
-docker compose up -d
+# 2. Démarrer les dépendances partagées (les ports des microservices restent libres)
+docker compose up -d postgres-user contract-db-init services-db-init pgweb keycloak mailpit keycloak-smtp-init minio minio-init kafka kafka-ui zipkin prometheus grafana
 ```
 
 > **Vérification rapide :**
@@ -58,9 +58,9 @@ Chaque membre a son propre microservice dans `Backend/microservices/<NomService>
 | **User** | `8762` | `/api/utilisateurs/**` |
 | **Housing** | `8763` | `/api/logements/**` |
 | **Colocation** | `8764` | `/api/colocations/**` |
-| **Contract** | `8765` | `/api/contrats/**` |
-| **Communication** | `8766` | `/api/messages/**` |
-| **Review** | `8767` | `/api/avis/**` |
+| **Contract** | `8765` | `/api/contrats/**`, `/api/paiements/**` |
+| **Communication** | `8766` | `/api/conversations/**`, `/api/notifications/**` |
+| **Review** | `8767` | `/api/avis/**`, `/api/reclamations/**` |
 | **Marketplace** | `8768` | `/api/meubles/**` |
 | **Transport** | `8769` | `/api/transports/**` |
 

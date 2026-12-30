@@ -262,6 +262,8 @@ Lancer ensuite, dans l'ordre :
 
 > **Kafka (`user-events`)** : `User` publie `USER_CREATED` et `USER_UPDATED`. Pour les recevoir dans un autre service, configurer `spring.kafka.bootstrap-servers` et un `@KafkaListener(topics = "user-events", groupId = "votre-service-group")`.
 
+> **Mailpit (e-mails de réinitialisation)** : définir `MAILPIT_UI_AUTH=utilisateur:motdepasse` dans `Backend/.env`, puis ouvrir `http://localhost:8025/mail/` (ou `/mail/` sur le site déployé). Sans cette variable, `docker logs tsh-mailpit` affiche un accès temporaire. Quiconque ouvre cette boîte peut réinitialiser n'importe quel compte : choisir un mot de passe fort et ne pas le publier.
+
 ### Étape 3 : Lancer le Frontend
 Vérifiez `Frontend/.env` (`VITE_KEYCLOAK_URL=http://localhost:8085`, `VITE_KEYCLOAK_REALM=tsh`, `VITE_KEYCLOAK_CLIENT_ID=tsh-web`, `VITE_KEYCLOAK_ADMIN_CLIENT_ID=tsh-admin-web`, `VITE_USE_MOCKS=false`), puis :
 ```powershell

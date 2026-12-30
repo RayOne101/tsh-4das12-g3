@@ -127,9 +127,21 @@ services:
     restart: always
     environment:
       MP_WEBROOT: /mail/
+      MP_UI_AUTH: ${MAILPIT_UI_AUTH:-}
+    # Les liens de reinitialisation donnent acces aux comptes : sans MAILPIT_UI_AUTH
+    # (utilisateur:motdepasse), un mot de passe aleatoire est ecrit dans les logs.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$MP_UI_AUTH" ]; then
+          export MP_UI_AUTH="tsh:$$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
+          echo "MAILPIT_UI_AUTH absent, acces temporaire : $$MP_UI_AUTH"
+        fi
+        exec /mailpit
     ports:
       - "127.0.0.1:1025:1025"
-      - "127.0.0.1:8025:8025"
+      - "8025:8025"
 
   keycloak-smtp-init:
     image: curlimages/curl:8.11.1

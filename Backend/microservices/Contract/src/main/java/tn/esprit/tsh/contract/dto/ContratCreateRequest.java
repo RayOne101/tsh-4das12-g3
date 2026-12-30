@@ -19,11 +19,11 @@ public record ContratCreateRequest(
         UUID proprietaireId,
 
         @DecimalMin(value = "0.01", message = "loyerMensuel doit etre strictement positif")
-        @Digits(integer = 9, fraction = 3)
+        @Digits(integer = 9, fraction = 3, message = "loyerMensuel accepte 9 chiffres et 3 decimales au maximum")
         BigDecimal loyerMensuel,
 
         @DecimalMin(value = "0.00", message = "depotGarantie doit etre positif ou nul")
-        @Digits(integer = 9, fraction = 3)
+        @Digits(integer = 9, fraction = 3, message = "depotGarantie accepte 9 chiffres et 3 decimales au maximum")
         BigDecimal depotGarantie,
 
         @NotNull(message = "dateDebut est obligatoire")

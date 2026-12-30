@@ -6,6 +6,7 @@ import tn.esprit.tsh.contract.dto.ContratCreateRequest;
 import tn.esprit.tsh.contract.dto.ContratResponse;
 import tn.esprit.tsh.contract.entity.ContratBail;
 import tn.esprit.tsh.contract.entity.StatutContrat;
+import tn.esprit.tsh.contract.exception.ChampInvalideException;
 import tn.esprit.tsh.contract.exception.ConflictException;
 import tn.esprit.tsh.contract.exception.ForbiddenOperationException;
 import tn.esprit.tsh.contract.exception.ResourceNotFoundException;
@@ -22,6 +23,10 @@ import java.util.UUID;
 
 @Service
 public class ContratServiceImpl implements IContratService {
+
+    private static final ZoneId TUNIS = ZoneId.of("Africa/Tunis");
+    private static final int DUREE_MIN_MOIS = 1;
+    private static final int DUREE_MAX_ANS = 5;
 
     private final ContratBailRepository contratRepository;
     private final PdfGeneratorService pdfGeneratorService;
@@ -48,9 +53,7 @@ public class ContratServiceImpl implements IContratService {
     @Override
     @Transactional
     public ContratResponse creerContrat(ContratCreateRequest request, UUID callerId, boolean isAdmin) {
-        if (!request.dateFin().isAfter(request.dateDebut())) {
-            throw new IllegalArgumentException("dateFin doit etre posterieure a dateDebut");
-        }
+        verifierDates(request.dateDebut(), request.dateFin());
         var bien = housing.charger(request.logementId());
         UUID locataire = request.locataireId() == null ? callerId : request.locataireId();
         if (!callerId.equals(locataire)) {
@@ -67,6 +70,10 @@ public class ContratServiceImpl implements IContratService {
                 || (request.loyerMensuel() != null && request.loyerMensuel().compareTo(bien.loyerMensuel()) != 0)
                 || (request.depotGarantie() != null && request.depotGarantie().compareTo(depot) != 0)) {
             throw new ConflictException("L'annonce a changé. Recharge le logement avant de créer le bail.");
+        }
+
+        if (contratRepository.existeDemande(bien.id(), locataire, request.dateDebut(), request.dateFin())) {
+            throw new ConflictException("Tu as déjà une demande ou un bail pour ce logement sur cette période.");
         }
 
         var profil = profils.courant(locataire);
@@ -120,6 +127,9 @@ public class ContratServiceImpl implements IContratService {
         if (contrat.getStatut() != StatutContrat.BROUILLON) {
             throw new ConflictException("Ce bail est terminé.");
         }
+        if (contrat.getDateFin().isBefore(LocalDate.now(TUNIS))) {
+            throw new ConflictException("La période de cette demande est déjà terminée.");
+        }
         if (baux.stream().anyMatch(b -> b.getStatut() == StatutContrat.ACTIF
                 && !b.getDateDebut().isAfter(contrat.getDateFin())
                 && !b.getDateFin().isBefore(contrat.getDateDebut()))) {
@@ -161,7 +171,7 @@ public class ContratServiceImpl implements IContratService {
         if (bail.getStatut() != StatutContrat.ACTIF && !(brouillon && !cloturer)) {
             throw new ConflictException("Cette action est impossible dans l’état actuel du bail.");
         }
-        if (cloturer && !LocalDate.now(ZoneId.of("Africa/Tunis")).isAfter(bail.getDateFin())) {
+        if (cloturer && !LocalDate.now(TUNIS).isAfter(bail.getDateFin())) {
             throw new ConflictException("La clôture est possible après la date de fin du bail.");
         }
         if (paiements.existsByContratIdAndStatut(contratId, StatutPaiement.EN_ATTENTE)) {
@@ -181,6 +191,22 @@ public class ContratServiceImpl implements IContratService {
             throw new ResourceNotFoundException("Document PDF du contrat", contratId);
         }
         return documentStorageService.downloadPdf(contrat.getUrlPdfMinio());
+    }
+
+    private static void verifierDates(LocalDate debut, LocalDate fin) {
+        if (debut.isBefore(LocalDate.now(TUNIS))) {
+            throw new ChampInvalideException("dateDebut", "La date de début ne peut pas être passée.");
+        }
+        if (!fin.isAfter(debut)) {
+            throw new ChampInvalideException("dateFin", "La fin du bail doit suivre sa date de début.");
+        }
+        // Le dernier jour est inclus : du 1er au 30 septembre, le bail dure un mois.
+        if (fin.isBefore(debut.plusMonths(DUREE_MIN_MOIS).minusDays(1))) {
+            throw new ChampInvalideException("dateFin", "Le bail doit durer au moins un mois.");
+        }
+        if (fin.isAfter(debut.plusYears(DUREE_MAX_ANS))) {
+            throw new ChampInvalideException("dateFin", "Le bail ne peut pas dépasser cinq ans.");
+        }
     }
 
     private ContratBail chargerEtVerifierAcces(UUID contratId, UUID callerId, boolean isAdmin) {

@@ -50,6 +50,8 @@ class ContratServiceImplTest {
     private tn.esprit.tsh.contract.repository.PaiementRepository paiements;
     private ContratServiceImpl contratService;
 
+    private static final LocalDate DEBUT = LocalDate.now().plusMonths(1);
+    private static final LocalDate FIN = DEBUT.plusMonths(9);
     private final UUID logementId = UUID.randomUUID();
     private final UUID locataireId = UUID.randomUUID();
     private final UUID proprietaireId = UUID.randomUUID();
@@ -80,8 +82,8 @@ class ContratServiceImplTest {
                 proprietaireId,
                 new BigDecimal("620.000"),
                 new BigDecimal("620.000"),
-                LocalDate.of(2026, 9, 1),
-                LocalDate.of(2027, 6, 30)
+                DEBUT,
+                FIN
         );
         when(contratRepository.save(any(ContratBail.class))).thenAnswer(inv -> {
             ContratBail c = inv.getArgument(0);
@@ -102,7 +104,7 @@ class ContratServiceImplTest {
         ContratCreateRequest request = new ContratCreateRequest(
                 logementId, locataireId, proprietaireId,
                 new BigDecimal("620.000"), new BigDecimal("620.000"),
-                LocalDate.of(2026, 9, 1), LocalDate.of(2027, 6, 30)
+                DEBUT, FIN
         );
         assertThatThrownBy(() -> contratService.creerContrat(request, strangerId, false))
                 .isInstanceOf(ForbiddenOperationException.class);
@@ -110,7 +112,7 @@ class ContratServiceImplTest {
         ContratCreateRequest badDates = new ContratCreateRequest(
                 logementId, locataireId, proprietaireId,
                 new BigDecimal("620.000"), new BigDecimal("620.000"),
-                LocalDate.of(2027, 6, 30), LocalDate.of(2026, 9, 1)
+                FIN, DEBUT
         );
         assertThatThrownBy(() -> contratService.creerContrat(badDates, locataireId, false))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -126,8 +128,8 @@ class ContratServiceImplTest {
                 .proprietaireId(proprietaireId)
                 .loyerMensuel(new BigDecimal("620.000"))
                 .depotGarantie(new BigDecimal("620.000"))
-                .dateDebut(LocalDate.of(2026, 9, 1))
-                .dateFin(LocalDate.of(2027, 6, 30))
+                .dateDebut(DEBUT)
+                .dateFin(FIN)
                 .statut(StatutContrat.BROUILLON)
                 .build();
 

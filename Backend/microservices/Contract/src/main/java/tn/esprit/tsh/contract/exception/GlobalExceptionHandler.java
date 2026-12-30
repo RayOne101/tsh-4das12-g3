@@ -1,5 +1,6 @@
 package tn.esprit.tsh.contract.exception;
 
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -43,6 +45,13 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "Bad request", ex.getMessage());
     }
 
+    @ExceptionHandler(ChampInvalideException.class)
+    public ProblemDetail handleChampInvalide(ChampInvalideException ex) {
+        ProblemDetail pd = problem(HttpStatus.BAD_REQUEST, "Validation failed", ex.getMessage());
+        pd.setProperty("errors", Map.of(ex.getChamp(), ex.getMessage()));
+        return pd;
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
         return problem(HttpStatus.CONFLICT, "Conflict", "Contrainte d'integrite violee");
@@ -62,6 +71,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handleUnreadable(HttpMessageNotReadableException ex) {
+        if (ex.getCause() instanceof InvalidFormatException format && !format.getPath().isEmpty()
+                && format.getPath().get(0).getFieldName() != null) {
+            String message = format.getTargetType() == LocalDate.class
+                    ? "Date invalide (format attendu : AAAA-MM-JJ)" : "Valeur invalide";
+            return handleChampInvalide(new ChampInvalideException(format.getPath().get(0).getFieldName(), message));
+        }
         return problem(HttpStatus.BAD_REQUEST, "Malformed request",
                 "Le corps de la requete est manquant ou n'est pas un JSON valide");
     }

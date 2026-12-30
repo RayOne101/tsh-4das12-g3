@@ -5,7 +5,7 @@ import { AnnoncesBail, FicheBail } from '@/components/LogementsBail'
 import { PageHeader, Panel } from '@/components/AppBits'
 import { Modal } from '@/components/Modal'
 import { EmptyState, Pill, StatCard } from '@/components/ui'
-import { contratsApi, type Bail, type NouveauBail, type Paiement } from '@/lib/api'
+import { ApiError, contratsApi, type Bail, type NouveauBail, type Paiement } from '@/lib/api'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -18,43 +18,61 @@ const devise = new Intl.NumberFormat('fr-TN', { minimumFractionDigits: 3, maximu
 const montant = (value: number) => `${devise.format(value)} DT`
 const date = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/')
 const reference = (id: string) => 'Bail ' + id.slice(0, 8).toUpperCase()
+const aujourdhui = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Tunis' }).format(new Date())
+
+// Mêmes bornes que l'API : un mois au moins (dernier jour inclus), cinq ans au plus.
+function decaler(iso: string, mois: number, jours = 0) {
+  const d = new Date(iso + 'T00:00:00Z')
+  if (Number.isNaN(d.getTime())) return undefined
+  const jour = d.getUTCDate()
+  d.setUTCMonth(d.getUTCMonth() + mois)
+  if (d.getUTCDate() !== jour) d.setUTCDate(0)
+  d.setUTCDate(d.getUTCDate() + jours)
+  return d.toISOString().slice(0, 10)
+}
+
+type ErreursBail = { dateDebut?: string, dateFin?: string }
+
 function BailForm({ initialId, busy, onSave }: {
   initialId: string | null
   busy: boolean
-  onSave: (data: NouveauBail) => void
+  onSave: (data: NouveauBail, signaler: (erreurs: ErreursBail) => void) => void
 }) {
   const [id, setId] = useState(initialId)
   const [debut, setDebut] = useState('')
-  const [error, setError] = useState('')
+  const [erreurs, setErreurs] = useState<ErreursBail>({})
   if (!id) return <AnnoncesBail choisir={setId} />
   return <div className="space-y-4 text-sm">
     <button disabled={busy} className="link-underline" onClick={() => {
       setId(null)
       setDebut('')
-      setError('')
+      setErreurs({})
     }}>Choisir un autre logement</button>
     <FicheBail id={id} formulaire={bien => (
       <form className="space-y-4" onSubmit={event => {
         event.preventDefault()
         const fin = String(new FormData(event.currentTarget).get('fin'))
-        if (fin <= debut) return setError('La fin du bail doit suivre sa date de début.')
-        setError('')
+        setErreurs({})
         onSave({
           logementId: bien.id, proprietaireId: bien.proprietaireId,
           loyerMensuel: bien.loyerMensuel, depotGarantie: bien.depotGarantie ?? 0,
           dateDebut: debut, dateFin: fin,
-        })
+        }, setErreurs)
       }}>
         <p>Le propriétaire recevra ta demande avec ton nom. Après son accord, le PDF reprendra vos noms et téléphones disponibles. Les signatures se font sur papier.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <label><span className="field-label">Début du bail</span>
-            <input className="field" type="date" value={debut} onChange={event => setDebut(event.target.value)} required />
+            <input className="field" type="date" value={debut} min={aujourdhui()} max="9999-12-31"
+              onChange={event => setDebut(event.target.value)} aria-invalid={!!erreurs.dateDebut} required />
+            {erreurs.dateDebut && <span role="alert" className="mt-1 block text-rust">{erreurs.dateDebut}</span>}
           </label>
           <label><span className="field-label">Fin du bail</span>
-            <input className="field" type="date" name="fin" min={debut} required />
+            <input className="field" type="date" name="fin" min={decaler(debut, 1, -1)} max={decaler(debut, 60) ?? '9999-12-31'}
+              aria-invalid={!!erreurs.dateFin} required />
+            {erreurs.dateFin && <span role="alert" className="mt-1 block text-rust">{erreurs.dateFin}</span>}
           </label>
         </div>
-        {error && <p role="alert" className="text-rust">{error}</p>}
+        <p className="text-xs text-ink-soft">Durée du bail : un mois minimum, cinq ans maximum.</p>
         <button className="btn-primary w-full" disabled={busy}>Envoyer au propriétaire</button>
       </form>
     )} />
@@ -280,7 +298,7 @@ export function LiveContracts({ subject }: { subject: string }) {
                 const locataire = bail.locataireId === subject
                 const proprietaire = bail.proprietaireId === subject
                 const brouillon = bail.statut === 'BROUILLON'
-                const expire = bail.dateFin < new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Tunis' }).format(new Date())
+                const expire = bail.dateFin < aujourdhui()
                 const operations = paiements.filter((p) => p.contratId === bail.id)
                 const loyerEnCours = operations.find((p) => p.typePaiement === 'LOYER' && p.statut === 'EN_ATTENTE')
                 const depotDu = bail.depotGarantie > 0 && !operations.some((p) =>
@@ -375,8 +393,14 @@ export function LiveContracts({ subject }: { subject: string }) {
       )}
 
       <Modal open={creating || (!!logement && !loading && !error && !stripeReturn)} onClose={() => !busy && fermerCreation()} title="Nouveau bail" size="lg">
-        <BailForm key={logement} initialId={logement} busy={busy} onSave={(data) => run(async () => {
-          const bail = await contratsApi.creer(data)
+        <BailForm key={logement} initialId={logement} busy={busy} onSave={(data, signaler) => run(async () => {
+          let bail: Bail
+          try {
+            bail = await contratsApi.creer(data)
+          } catch (err) {
+            if (err instanceof ApiError && (err.fields.dateDebut || err.fields.dateFin)) return signaler(err.fields)
+            throw err
+          }
           setBaux((current) => [bail, ...current])
           fermerCreation()
           setTab('Contrats')

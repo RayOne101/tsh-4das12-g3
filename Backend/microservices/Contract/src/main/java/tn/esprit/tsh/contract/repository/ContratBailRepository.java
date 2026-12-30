@@ -23,5 +23,15 @@ public interface ContratBailRepository extends JpaRepository<ContratBail, UUID> 
             """)
     List<ContratBail> verrouillerLogement(UUID id);
 
+    // Les deux bornes sont incluses, comme pour le contrôle à l'approbation.
+    @org.springframework.data.jpa.repository.Query("""
+            select count(c) > 0 from ContratBail c
+            where c.logementId = :logementId and c.locataireId = :locataireId
+              and c.statut in (tn.esprit.tsh.contract.entity.StatutContrat.BROUILLON,
+                               tn.esprit.tsh.contract.entity.StatutContrat.ACTIF)
+              and c.dateDebut <= :dateFin and c.dateFin >= :dateDebut
+            """)
+    boolean existeDemande(UUID logementId, UUID locataireId, java.time.LocalDate dateDebut, java.time.LocalDate dateFin);
+
     List<ContratBail> findByLocataireIdOrProprietaireIdOrderByDateCreationDesc(UUID locataireId, UUID proprietaireId);
 }

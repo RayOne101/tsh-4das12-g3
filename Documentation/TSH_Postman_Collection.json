@@ -362,6 +362,17 @@
           "name": "5.1 Créer le bail",
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const jour = mois => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + mois); return d.toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('dateDebut', jour(1));",
+                  "pm.collectionVariables.set('dateFin', jour(10));"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -388,7 +399,7 @@
             "url": "{{gatewayUrl}}/api/contrats",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"logementId\": \"{{logementId}}\",\n  \"dateDebut\": \"2026-09-01\",\n  \"dateFin\": \"2027-06-30\"\n}"
+              "raw": "{\n  \"logementId\": \"{{logementId}}\",\n  \"dateDebut\": \"{{dateDebut}}\",\n  \"dateFin\": \"{{dateFin}}\"\n}"
             }
           }
         },

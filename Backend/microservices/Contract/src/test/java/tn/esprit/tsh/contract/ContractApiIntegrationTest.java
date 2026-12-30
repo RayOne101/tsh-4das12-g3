@@ -66,6 +66,9 @@ class ContractApiIntegrationTest {
     private static final UUID STRANGER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
     private static final UUID HOUSING_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
 
+    private static final LocalDate DEBUT = LocalDate.now().plusMonths(1);
+    private static final LocalDate FIN = DEBUT.plusMonths(9);
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -113,6 +116,7 @@ class ContractApiIntegrationTest {
     @BeforeEach
     void setup() {
         when(profils.courant(TENANT_ID)).thenReturn(new ProfilClient.Profil("Lina Test", "20000000"));
+        when(profils.courant(STRANGER_ID)).thenReturn(new ProfilClient.Profil("Sami Test", null));
         when(profils.courant(LANDLORD_ID)).thenReturn(new ProfilClient.Profil("Ali Test", null));
         recuRepository.deleteAll();
         paiementRepository.deleteAll();
@@ -128,10 +132,14 @@ class ContractApiIntegrationTest {
     }
 
     private UUID creerBail() {
-        var demande = new ContratCreateRequest(HOUSING_ID, TENANT_ID, LANDLORD_ID,
+        return creerBail(TENANT_ID);
+    }
+
+    private UUID creerBail(UUID locataire) {
+        var demande = new ContratCreateRequest(HOUSING_ID, locataire, LANDLORD_ID,
                 new BigDecimal("620.125"), new BigDecimal("500.000"),
-                LocalDate.of(2026, 9, 1), LocalDate.of(2027, 6, 30));
-        return contrats.creerContrat(demande, TENANT_ID, false).id();
+                DEBUT, FIN);
+        return contrats.creerContrat(demande, locataire, false).id();
     }
 
     @Test
@@ -146,8 +154,8 @@ class ContractApiIntegrationTest {
     @Test
     void bailDepuisAnnonceSansSaisieManuelle() throws Exception {
         var body = """
-                {"logementId":"%s","dateDebut":"2027-01-01","dateFin":"2027-10-01"}
-                """.formatted(HOUSING_ID);
+                {"logementId":"%s","dateDebut":"%s","dateFin":"%s"}
+                """.formatted(HOUSING_ID, DEBUT, FIN);
         var creation = mockMvc.perform(post("/api/contrats").with(userToken(TENANT_ID, "ROLE_USER"))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
@@ -181,6 +189,55 @@ class ContractApiIntegrationTest {
         mockMvc.perform(post("/api/contrats").with(userToken(TENANT_ID, "ROLE_USER"))
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isConflict());
         assertThat(contratRepository.count()).isEqualTo(1);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions demander(Object debut, Object fin) throws Exception {
+        return mockMvc.perform(post("/api/contrats").with(userToken(TENANT_ID, "ROLE_USER"))
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"logementId":"%s","dateDebut":"%s","dateFin":"%s"}
+                        """.formatted(HOUSING_ID, debut, fin)));
+    }
+
+    @Test
+    void datesInvalidesSignaleesParChamp() throws Exception {
+        var hier = LocalDate.now().minusDays(2);
+        demander(hier, FIN).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.dateDebut").exists());
+        for (var fin : List.of(DEBUT, DEBUT.minusDays(1), DEBUT.plusMonths(1).minusDays(2), DEBUT.plusYears(5).plusDays(1))) {
+            demander(DEBUT, fin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.dateFin").exists());
+        }
+        demander("2027-02-30", FIN).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.dateDebut").value("Date invalide (format attendu : AAAA-MM-JJ)"));
+        demander(DEBUT, "20270-01-01").andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.dateFin").exists());
+        assertThat(contratRepository.count()).isZero();
+    }
+
+    @Test
+    void dureesLimitesAcceptees() throws Exception {
+        demander(DEBUT, DEBUT.plusMonths(1).minusDays(1)).andExpect(status().isCreated());
+        contratRepository.deleteAll();
+        demander(DEBUT, DEBUT.plusYears(5)).andExpect(status().isCreated());
+    }
+
+    @Test
+    void demandeEnDoubleRefusee() throws Exception {
+        var id = creerBail();
+        demander(DEBUT, FIN).andExpect(status().isConflict());
+        demander(FIN, FIN.plusMonths(3)).andExpect(status().isConflict());
+        demander(FIN.plusDays(1), FIN.plusMonths(3)).andExpect(status().isCreated());
+        // Une demande retirée libère la période, et un autre locataire garde le droit de postuler.
+        contrats.terminer(id, TENANT_ID, false);
+        demander(DEBUT, FIN).andExpect(status().isCreated());
+        creerBail(STRANGER_ID);
+    }
+
+    @Test
+    void demandeExpireeNonApprouvable() {
+        var id = creerBail();
+        var bail = contratRepository.findById(id).orElseThrow();
+        bail.setDateDebut(LocalDate.now().minusMonths(6));
+        bail.setDateFin(LocalDate.now().minusDays(2));
+        contratRepository.save(bail);
+        assertThatThrownBy(() -> contrats.genererEtArchiverPdf(id, LANDLORD_ID, false)).isInstanceOf(ConflictException.class);
     }
 
     @Test
@@ -223,7 +280,7 @@ class ContractApiIntegrationTest {
     @Test
     void deuxApprobationsConcurrentesUnSeulBailActif() {
         var premier = creerBail();
-        var second = creerBail();
+        var second = creerBail(STRANGER_ID);
         when(documentStorageService.uploadPdf(anyString(), any(byte[].class))).thenReturn("bail.pdf");
         var autre = CompletableFuture.supplyAsync(() -> approuverSiLibre(premier));
         assertThat(approuverSiLibre(second)).isNotEqualTo(autre.join());
@@ -314,10 +371,10 @@ class ContractApiIntegrationTest {
                   "proprietaireId": "%s",
                   "loyerMensuel": 620.000,
                   "depotGarantie": 620.000,
-                  "dateDebut": "2026-09-01",
-                  "dateFin": "2027-06-30"
+                  "dateDebut": "%s",
+                  "dateFin": "%s"
                 }
-                """.formatted(HOUSING_ID, TENANT_ID, LANDLORD_ID);
+                """.formatted(HOUSING_ID, TENANT_ID, LANDLORD_ID, DEBUT, FIN);
 
         MvcResult createResult = mockMvc.perform(post("/api/contrats")
                         .with(userToken(TENANT_ID, "ROLE_USER"))

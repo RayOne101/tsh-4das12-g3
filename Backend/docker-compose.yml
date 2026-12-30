@@ -232,6 +232,8 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_USERS_DEFAULT_THEME: light
       GF_FEATURE_TOGGLES_ENABLE: traceqlEditor
+      # Doit garder le prefixe defini par --web.route-prefix de Prometheus.
+      PROMETHEUS_URL: http://prometheus:9090/prometheus
     volumes:
       - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro

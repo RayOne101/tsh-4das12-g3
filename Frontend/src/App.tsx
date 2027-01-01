@@ -24,6 +24,8 @@ import { NotFound } from '@/pages/NotFound'
 import { Messages } from '@/pages/app/Messages'
 import { MyListings } from '@/pages/app/MyListings'
 import { ListingWizard } from '@/pages/app/ListingWizard'
+import { ModifierLogement } from '@/pages/app/ModifierLogement'
+import { FavorisLogements } from '@/pages/app/FavorisLogements'
 import { Contracts } from '@/pages/app/Contracts'
 import { Profile } from '@/pages/app/Profile'
 import { Admin } from '@/pages/admin/Admin'
@@ -61,10 +63,11 @@ export default function App() {
           }
         >
           <Route index element={<Navigate to="/logements" replace />} />
-          <Route path="favoris" element={<Navigate to="/logements" replace />} />
+          <Route path="favoris" element={<FavorisLogements />} />
           <Route path="messages" element={<Messages />} />
           <Route path="annonces" element={<MyListings />} />
           <Route path="annonces/nouvelle" element={<ListingWizard />} />
+          <Route path="annonces/:id/modifier" element={<ModifierLogement />} />
           <Route path="contrats" element={<Contracts />} />
           <Route path="profil" element={<Profile />} />
         </Route>

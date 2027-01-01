@@ -1,15 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BedDouble, Building2, SearchX, User } from 'lucide-react'
+import { BoutonFavori } from '@/components/BoutonFavori'
 import { montant, types } from '@/components/LogementsBail'
 import { MyListingsInline } from '@/components/MyListingsInline'
 import { EmptyState, Skeleton } from '@/components/ui'
 import { logementsApi, type FiltresLogement } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { useFavorisLogements } from '@/lib/favorisLogements'
 
 /** Recherche parmi les annonces approuvées de Housing. Les filtres vivent dans l'URL. */
 export function CatalogueLogements() {
   const { isAuthenticated } = useAuth()
+  const { erreur: erreurFavoris, recharger: rechargerFavoris } = useFavorisLogements()
+  const [erreurFavori, setErreurFavori] = useState('')
   const [params, setParams] = useSearchParams()
   const [resultats, setResultats] = useState<Awaited<ReturnType<typeof logementsApi.rechercher>>>()
   const [erreur, setErreur] = useState(false)
@@ -118,6 +122,36 @@ export function CatalogueLogements() {
         </form>
 
         <div className="mt-6" aria-busy={!resultats && !erreur}>
+          {isAuthenticated && erreurFavoris && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm"
+            >
+              <span>Impossible de charger tes favoris : {erreurFavoris}</span>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => void rechargerFavoris()}
+              >
+                Réessayer
+              </button>
+            </div>
+          )}
+          {erreurFavori && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rust/25 bg-rust-soft/40 px-4 py-3 text-sm text-rust"
+            >
+              <span>{erreurFavori}</span>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setErreurFavori('')}
+              >
+                Fermer
+              </button>
+            </div>
+          )}
           {erreur ? (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm">
               Impossible de charger les logements.
@@ -142,7 +176,7 @@ export function CatalogueLogements() {
             )}
             <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {resultats.content.map(item => (
-                <li key={item.id}>
+                <li key={item.id} className="relative h-full">
                   <Link to={`/logements/${item.id}`} className="block h-full overflow-hidden rounded-[1.75rem] border border-ink/[0.06] bg-white p-2 transition hover:border-sage">
                     {item.photos?.[0]?.url
                       ? <img src={item.photos[0].url} alt="" loading="lazy" className="aspect-[5/3] w-full rounded-[1.4rem] object-cover" />
@@ -156,6 +190,14 @@ export function CatalogueLogements() {
                       <p className="pt-1 font-semibold">{montant(item.rent)} <span className="text-xs font-normal text-ink-soft">/ mois</span></p>
                     </div>
                   </Link>
+                  <BoutonFavori
+                    logementId={item.id}
+                    logement={item}
+                    variante="carte"
+                    className="absolute right-4 top-4 z-10"
+                    onError={setErreurFavori}
+                    onSuccess={() => setErreurFavori('')}
+                  />
                 </li>
               ))}
             </ul>

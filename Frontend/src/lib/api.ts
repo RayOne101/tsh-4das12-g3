@@ -96,6 +96,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, authenti
   return (await response.json()) as T
 }
 
+/** Pour les endpoints sans corps de réponse (201/204), afin de ne pas tenter de parser du JSON vide. */
+async function apiVoid(path: string, init: RequestInit = {}, authenticated = true): Promise<void> {
+  await apiResponse(path, init, authenticated)
+}
+
 export interface NouveauBail {
   logementId: string
   proprietaireId: string
@@ -176,6 +181,50 @@ export interface NouveauLogement {
   type: LogementBail['typeLogement']
 }
 
+export interface PhotoLogement {
+  id: string
+  url: string
+  contentType: string
+  fileSize: number
+  createdAt: string
+}
+
+/** Corps de PUT /logements/{id} : mêmes champs qu'à la création, null explicite pour effacer dépôt/description/quartier. */
+export interface ModificationLogement {
+  title: string
+  description: string | null
+  address: string
+  city: string
+  district: string | null
+  rent: number
+  deposit: number | null
+  furnished: boolean
+  bedroomCount: number
+  availableFrom: string
+  type: LogementBail['typeLogement']
+}
+
+/** Fiche complète d'un logement (GET /logements/{id}/details), sans note de modération. */
+export interface DetailLogement {
+  id: string
+  title: string
+  description: string | null
+  address: string
+  city: string
+  district: string | null
+  rent: number
+  deposit: number | null
+  furnished: boolean
+  bedroomCount: number
+  availableFrom: string | null
+  type: LogementBail['typeLogement']
+  ownerId: string
+  status: StatutAnnonceLogement
+  createdAt: string
+  updatedAt: string
+  photos: PhotoLogement[]
+}
+
 export const logementsApi = {
   annonces: (page: number, signal: AbortSignal) =>
     apiFetch<{ content: AnnonceBail[]; totalPages: number }>(`/logements?page=${page}&size=6`, { signal }, false),
@@ -196,8 +245,44 @@ export const logementsApi = {
   mesAnnonces: (page: number, signal: AbortSignal) =>
     apiFetch<{ content: MonLogement[]; totalPages: number }>(`/logements/mes-annonces?page=${page}&size=10`, { signal }),
   creer: (logement: NouveauLogement) => postJson<MonLogement>('/logements', logement),
+  /** Modifie l'annonce (propriétaire ou admin côté backend) ; tout changement la repasse en vérification. */
+  modifier: (id: string, logement: ModificationLogement) =>
+    apiFetch<MonLogement>(`/logements/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(logement),
+    }),
+  /** Suppression logique : l'annonce passe au statut REMOVED et disparaît des listes publiques. */
+  supprimer: (id: string) =>
+    apiFetch<void>(`/logements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Envoie une image au microservice Housing (stockage MinIO), authentifiée par le JWT. */
+  ajouterPhoto: (id: string, file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return apiFetch<PhotoLogement>(`/logements/${encodeURIComponent(id)}/photos`, { method: 'POST', body })
+  },
+  supprimerPhoto: (id: string, photoId: string) =>
+    apiFetch<void>(
+      `/logements/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`,
+      { method: 'DELETE' },
+    ),
   detail: (id: string, signal: AbortSignal) =>
     apiFetch<LogementBail>(`/logements/${encodeURIComponent(id)}`, { signal }, false),
+  /**
+   * Fiche publique complète avec photos. Le jeton est envoyé s'il existe pour que
+   * le propriétaire ou un admin puisse consulter une annonce non approuvée.
+   */
+  detailComplet: (id: string, signal: AbortSignal) =>
+    apiFetch<DetailLogement>(`/logements/${encodeURIComponent(id)}/details`, { signal }),
+  /** Favoris du membre connecté : uniquement les annonces encore publiées (APPROVED). */
+  favoris: (signal: AbortSignal) =>
+    apiFetch<AnnonceBail[]>('/logements/favoris', { signal }),
+  /** 201 sans corps ; 409 si déjà favori, 404 si l'annonce n'est pas publiée. */
+  ajouterFavori: (id: string) =>
+    apiVoid(`/logements/${encodeURIComponent(id)}/favori`, { method: 'POST' }),
+  /** 204 sans corps ; 404 si le favori n'existe pas (déjà retiré). */
+  retirerFavori: (id: string) =>
+    apiVoid(`/logements/${encodeURIComponent(id)}/favori`, { method: 'DELETE' }),
 }
 
 export type NaturePaiement = 'DEPOT_GARANTIE' | 'LOYER' | 'CHARGES'

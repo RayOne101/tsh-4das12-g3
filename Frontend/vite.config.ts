@@ -14,6 +14,7 @@ export default defineConfig({
     proxy: {
       // The real API Gateway. Only used once auth is wired to Keycloak.
       '/api': { target: 'http://localhost:8083', changeOrigin: true },
+      '/tsh-housing': { target: 'http://localhost:9000', changeOrigin: true },
     },
   },
 })

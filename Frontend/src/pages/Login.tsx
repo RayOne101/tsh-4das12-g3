@@ -5,6 +5,7 @@ import { Brand } from '@/components/Brand'
 import { useAuth } from '@/lib/auth'
 import type { Role } from '@/lib/data'
 import { signInErrorMessage } from '@/lib/oidc'
+import { cheminRetourInterne } from '@/lib/redirection'
 import { useToast } from '@/lib/toast'
 
 export function Login() {
@@ -19,7 +20,7 @@ export function Login() {
   const [rememberMe, setRememberMe] = useState(true)
   const [loading, setLoading] = useState(false)
 
-  const returnTo = params.get('returnTo') ?? '/logements'
+  const returnTo = cheminRetourInterne(params.get('returnTo'), '/logements')
 
   if (isAuthenticated) return <Navigate to={returnTo} replace />
 

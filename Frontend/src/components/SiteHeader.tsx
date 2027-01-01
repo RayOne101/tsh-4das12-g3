@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   ChevronDown,
   FileText,
+  Heart,
   LogOut,
   Menu,
   MessageSquare,
@@ -118,6 +119,14 @@ export function SiteHeader() {
                   }}
                 />
                 <Link
+                  to="/app/favoris"
+                  title="Mes favoris"
+                  aria-label="Mes favoris"
+                  className="grid size-8 place-items-center rounded-full text-ink-soft transition hover:bg-cream hover:text-ink"
+                >
+                  <Heart className="size-4" aria-hidden="true" />
+                </Link>
+                <Link
                   to="/app/contrats"
                   title="Contrats & paiements"
                   aria-label="Contrats et paiements"
@@ -165,6 +174,14 @@ export function SiteHeader() {
                       >
                         <User className="size-4 text-ink-soft" />
                         Mon profil & Sécurité
+                      </Link>
+                      <Link
+                        to="/app/favoris"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-ink transition hover:bg-cream"
+                      >
+                        <Heart className="size-4 text-ink-soft" />
+                        Mes favoris
                       </Link>
 
                     </div>
@@ -234,6 +251,13 @@ export function SiteHeader() {
                 >
                   <span>Messages</span>
                   <MessageSquare className="size-4" />
+                </Link>
+                <Link
+                  to="/app/favoris"
+                  className="flex items-center justify-between rounded-2xl bg-white/10 px-4 py-3 text-sm font-semibold text-white"
+                >
+                  <span>Mes favoris</span>
+                  <Heart className="size-4" />
                 </Link>
                 <Link
                   to="/app/contrats"

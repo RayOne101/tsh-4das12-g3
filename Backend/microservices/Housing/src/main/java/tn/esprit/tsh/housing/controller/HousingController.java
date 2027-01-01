@@ -73,6 +73,8 @@ public class HousingController {
  }
  @Operation(summary = "Détail contractuel d'un logement", description = "Retourne les informations nécessaires au préremplissage d'un bail par MS-Contract. Visibilité : annonce APPROVED publique, PENDING/REJECTED propriétaire ou admin, REMOVED admin uniquement.")
  @GetMapping("/{id}") public ListingContractResponse get(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return service.getContractInfo(id,optionalUserId(jwt),isAdmin(jwt));}
+ @Operation(summary = "Détail complet d'un logement avec ses photos", description = "Fiche publique sans note de modération. Visibilité : annonce APPROVED publique, PENDING/REJECTED propriétaire ou admin, REMOVED admin uniquement ; sinon 404.")
+ @GetMapping("/{id}/details") public ListingDetailResponse details(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return service.getDetail(id,optionalUserId(jwt),isAdmin(jwt));}
  @PutMapping("/{id}") public ListingResponse update(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody ListingRequest request){return service.update(id,userId(jwt),request,isAdmin(jwt));}
  @DeleteMapping("/{id}") public ResponseEntity<Void> remove(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){service.remove(id,userId(jwt),isAdmin(jwt));return ResponseEntity.noContent().build();}
  @PostMapping(value="/{id}/photos",consumes=MediaType.MULTIPART_FORM_DATA_VALUE) public ResponseEntity<PhotoResponse> addPhoto(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,@RequestParam("file") MultipartFile file){return ResponseEntity.status(HttpStatus.CREATED).body(service.addPhoto(id,userId(jwt),isAdmin(jwt),file));}

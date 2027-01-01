@@ -82,12 +82,32 @@ export function AnnoncesBail({
   </div>
 }
 
-export function FicheBail({ id, formulaire }: {
-  id: string
+/** Action de bail d'une fiche logement (propriétaire, disponibilité, préparation du bail). */
+export function ActionBail({ bien, formulaire }: {
+  bien: LogementBail
   formulaire?: (bien: LogementBail) => React.ReactNode
 }) {
   const { session } = useAuth()
   const { toast } = useToast()
+  const proprietaire = session?.subject === bien.proprietaireId
+  if (!bien.disponibilite || bien.loyerMensuel < 0.01)
+    return <p role="alert">Ce logement n’est pas disponible pour un bail.</p>
+  if (proprietaire) return <>
+    <p>Tu es propriétaire de ce logement. Partage ce lien avec le locataire pour qu’il prépare le bail depuis son compte.</p>
+    <button className="btn-ink" onClick={async () => {
+      try {
+        await navigator.clipboard.writeText(window.location.origin + lien(bien.id))
+        toast('Lien du bail copié.', 'success')
+      } catch { toast('Impossible de copier le lien.', 'error') }
+    }}><Copy className="size-4" /> Copier le lien du bail</button>
+  </>
+  return formulaire ? <>{formulaire(bien)}</> : <Link className="btn-primary" to={lien(bien.id)}>Préparer le bail</Link>
+}
+
+export function FicheBail({ id, formulaire }: {
+  id: string
+  formulaire?: (bien: LogementBail) => React.ReactNode
+}) {
   const [bien, setBien] = useState<LogementBail>()
   const [erreur, setErreur] = useState('')
   const [revision, reload] = useState(0)
@@ -107,7 +127,6 @@ export function FicheBail({ id, formulaire }: {
 
   if (erreur) return <p role="alert">{erreur} <button className="link-underline" onClick={() => reload(revision + 1)}>Réessayer</button></p>
   if (!bien || bien.id !== id) return <p role="status">Chargement du logement…</p>
-  const proprietaire = session?.subject === bien.proprietaireId
   return <div className="space-y-4">
     <div className="rounded-2xl bg-white p-5">
       <p className="eyebrow">{types[bien.typeLogement]}</p>
@@ -118,38 +137,58 @@ export function FicheBail({ id, formulaire }: {
         <p>Dépôt <strong>{bien.depotGarantie == null ? 'Non indiqué (0 DT)' : montant(bien.depotGarantie)}</strong></p>
       </div>
     </div>
-    {!bien.disponibilite || bien.loyerMensuel < 0.01
-      ? <p role="alert">Ce logement n’est pas disponible pour un bail.</p>
-      : proprietaire ? <>
-        <p>Tu es propriétaire de ce logement. Partage ce lien avec le locataire pour qu’il prépare le bail depuis son compte.</p>
-        <button className="btn-ink" onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(window.location.origin + lien(id))
-            toast('Lien du bail copié.', 'success')
-          } catch { toast('Impossible de copier le lien.', 'error') }
-        }}><Copy className="size-4" /> Copier le lien du bail</button>
-      </> : formulaire ? formulaire(bien)
-        : <Link className="btn-primary" to={lien(id)}>Préparer le bail</Link>}
+    <ActionBail bien={bien} formulaire={formulaire} />
   </div>
 }
 
 const statuts = { PENDING: 'En vérification', APPROVED: 'En ligne', REJECTED: 'Refusée', REMOVED: 'Retirée' }
 
 export function MesLogements({ statut }: { statut?: StatutAnnonceLogement }) {
+  const { toast } = useToast()
   const [page, setPage] = useState(0)
   const [annonces, setAnnonces] = useState<Awaited<ReturnType<typeof logementsApi.mesAnnonces>>>()
   const [erreur, setErreur] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [aSupprimer, setASupprimer] = useState<string | null>(null)
+  const [suppressionEnCours, setSuppressionEnCours] = useState<string | null>(null)
+  const [erreurSuppression, setErreurSuppression] = useState<{ id: string; message: string } | null>(null)
 
   useEffect(() => {
     const ctrl = new AbortController()
     setAnnonces(undefined)
     setErreur(false)
+    setASupprimer(null)
+    setErreurSuppression(null)
     logementsApi.mesAnnonces(page, ctrl.signal)
       .then(data => { if (!ctrl.signal.aborted) setAnnonces(data) })
       .catch(() => { if (!ctrl.signal.aborted) setErreur(true) })
     return () => ctrl.abort()
   }, [page, revision])
+
+  async function supprimer(id: string) {
+    if (suppressionEnCours) return
+    setSuppressionEnCours(id)
+    setErreurSuppression(null)
+    try {
+      await logementsApi.supprimer(id)
+      setASupprimer(null)
+      toast('Annonce supprimée.', 'success')
+      if (annonces && annonces.content.length === 1 && page > 0) {
+        setPage(page - 1)
+      } else {
+        setAnnonces(current => current
+          ? { ...current, content: current.content.filter(item => item.id !== id) }
+          : current)
+      }
+    } catch (error) {
+      setErreurSuppression({
+        id,
+        message: error instanceof Error && error.message ? error.message : 'Erreur inconnue',
+      })
+    } finally {
+      setSuppressionEnCours(null)
+    }
+  }
 
   const logements = annonces?.content.filter(item => !statut || item.status === statut)
   return (
@@ -165,13 +204,81 @@ export function MesLogements({ statut }: { statut?: StatutAnnonceLogement }) {
       {logements?.length === 0 && <p className="mt-3 text-sm">Aucun logement à afficher sur cette page.</p>}
       <ul className="divide-y divide-ink/10">
         {logements?.map(item => (
-          <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
-              <p className="font-medium">{item.title}</p>
-              <p className="text-sm text-ink-soft">{item.city} · {montant(item.rent)} / mois · {statuts[item.status]}</p>
-              {item.moderationNote && <p className="text-sm">{item.moderationNote}</p>}
+          <li key={item.id} className="py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">{item.title}</p>
+                <p className="text-sm text-ink-soft">{item.city} · {montant(item.rent)} / mois · {statuts[item.status]}</p>
+                {item.moderationNote && <p className="text-sm">{item.moderationNote}</p>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {item.status === 'APPROVED' && <Link className="btn-ghost btn-sm" to={`/logements/${item.id}`}>Voir l’annonce</Link>}
+                <Link
+                  className={`btn-ghost btn-sm ${suppressionEnCours ? 'pointer-events-none opacity-50' : ''}`}
+                  to={`/app/annonces/${item.id}/modifier`}
+                  aria-disabled={suppressionEnCours ? true : undefined}
+                  tabIndex={suppressionEnCours ? -1 : undefined}
+                >
+                  Modifier
+                </Link>
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm text-rust"
+                  onClick={() => {
+                    setASupprimer(item.id)
+                    setErreurSuppression(null)
+                  }}
+                  disabled={suppressionEnCours !== null}
+                >
+                  Supprimer
+                </button>
+              </div>
             </div>
-            {item.status === 'APPROVED' && <Link className="btn-ghost btn-sm" to={`/logements/${item.id}`}>Voir l’annonce</Link>}
+            {aSupprimer === item.id && (
+              <div
+                role="alertdialog"
+                aria-labelledby={`confirmation-suppression-${item.id}`}
+                className="mt-3 rounded-xl border border-rust/25 bg-rust-soft/40 p-3 text-sm"
+              >
+                <p id={`confirmation-suppression-${item.id}`} className="font-semibold text-rust">
+                  Supprimer cette annonce ?
+                </p>
+                <p className="mt-1">
+                  Cette action ne peut pas être annulée depuis l’application : l’annonce disparaîtra
+                  de tes annonces et du catalogue.
+                </p>
+                <p className="mt-1">
+                  Les baux en brouillon liés à ce logement ne pourront plus être activés. Les baux
+                  actifs ne sont pas modifiés.
+                </p>
+                {erreurSuppression?.id === item.id && (
+                  <p role="alert" className="mt-2 text-rust">
+                    Impossible de supprimer cette annonce : {erreurSuppression.message}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn-primary btn-sm"
+                    onClick={() => void supprimer(item.id)}
+                    disabled={suppressionEnCours === item.id}
+                  >
+                    {suppressionEnCours === item.id ? 'Suppression…' : 'Confirmer la suppression'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={() => {
+                      setASupprimer(null)
+                      setErreurSuppression(null)
+                    }}
+                    disabled={suppressionEnCours === item.id}
+                  >
+                    Annuler
+                  </button>
+                </div>
+              </div>
+            )}
           </li>
         ))}
       </ul>

@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { signInErrorMessage } from '@/lib/oidc'
+import { cheminRetourInterne } from '@/lib/redirection'
 
 /**
  * Connexion de la console d'administration : interface separee de celle des
@@ -20,7 +21,7 @@ export function AdminLogin() {
     params.get('erreur') === 'role' ? 'Ce compte n’a pas le rôle administrateur.' : null,
   )
 
-  const returnTo = params.get('returnTo') ?? '/admin'
+  const returnTo = cheminRetourInterne(params.get('returnTo'), '/admin')
 
   if (isAuthenticated && session?.role === 'admin') {
     return <Navigate to={returnTo} replace />

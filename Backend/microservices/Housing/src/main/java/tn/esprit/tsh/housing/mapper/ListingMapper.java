@@ -3,6 +3,7 @@ package tn.esprit.tsh.housing.mapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tn.esprit.tsh.housing.dto.ListingContractResponse;
+import tn.esprit.tsh.housing.dto.ListingDetailResponse;
 import tn.esprit.tsh.housing.dto.ListingRequest;
 import tn.esprit.tsh.housing.dto.ListingResponse;
 import tn.esprit.tsh.housing.dto.PhotoResponse;
@@ -45,6 +46,32 @@ public class ListingMapper {
                 entity.getOwnerId(),
                 entity.getStatus(),
                 entity.getModerationNote(),
+                entity.getCreatedAt(),
+                entity.getUpdatedAt(),
+                entity.getPhotos().stream().map(this::toPhotoResponse).toList()
+        );
+    }
+
+    /**
+     * Détail complet de la fiche publique : tous les champs persistés et les photos,
+     * sans la note de modération.
+     */
+    public ListingDetailResponse toDetailResponse(HousingListing entity) {
+        return new ListingDetailResponse(
+                entity.getId(),
+                entity.getTitle(),
+                entity.getDescription(),
+                entity.getAddress(),
+                entity.getCity(),
+                entity.getDistrict(),
+                entity.getRent(),
+                entity.getDeposit(),
+                entity.isFurnished(),
+                entity.getBedroomCount(),
+                entity.getAvailableFrom(),
+                entity.getType(),
+                entity.getOwnerId(),
+                entity.getStatus(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
                 entity.getPhotos().stream().map(this::toPhotoResponse).toList()

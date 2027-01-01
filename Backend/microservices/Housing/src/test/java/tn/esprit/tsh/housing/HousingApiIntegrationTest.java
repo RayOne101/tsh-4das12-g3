@@ -3,6 +3,7 @@ package tn.esprit.tsh.housing;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.minio.MinioClient;
+import io.minio.RemoveObjectArgs;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +36,11 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -135,9 +140,11 @@ class HousingApiIntegrationTest {
 
     private JsonNode uploadPhoto(UUID listingId, UUID authUser, String filename, String contentType, byte... content)
             throws Exception {
+        // Le compte ADMIN doit porter ses rôles Keycloak (realm_access), pas seulement son sujet.
+        JwtRequestPostProcessor auth = ADMIN.equals(authUser) ? admin() : user(authUser);
         MvcResult result = mvc.perform(multipart("/api/logements/{id}/photos", listingId)
                         .file(new MockMultipartFile("file", filename, contentType, content))
-                        .with(user(authUser)))
+                        .with(auth))
                 .andExpect(status().isCreated())
                 .andReturn();
         return body(result);
@@ -818,5 +825,360 @@ class HousingApiIntegrationTest {
         }
         assertEquals(4, i);
         assertEquals(4, publicListIds().size());
+    }
+
+    // ---------- Modification et suppression par le propriétaire ----------
+
+    @Test
+    void updateByOwnerResetsToPendingForAnyFieldAndPreservesAccessRules() throws Exception {
+        String initial = """
+                {
+                  "title": "Studio initial",
+                  "description": "Description stable",
+                  "address": "Rue 1",
+                  "city": "Tunis",
+                  "district": "Centre",
+                  "rent": 600.000,
+                  "deposit": 300.000,
+                  "furnished": true,
+                  "bedroomCount": 1,
+                  "availableFrom": "2026-09-01",
+                  "type": "STUDIO"
+                }
+                """;
+        UUID id = createListing(OWNER, initial);
+
+        // Annonce refusée avec motif : le PUT du seul titre repasse en PENDING et efface le motif.
+        mvc.perform(post("/api/logements/moderation/{id}/reject", id).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"Motif à corriger\"}"))
+                .andExpect(status().isOk());
+        assertEquals("Motif à corriger", listings.findById(id).orElseThrow().getModerationNote());
+
+        mvc.perform(put("/api/logements/{id}", id).with(user(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(initial.replace("\"Studio initial\"", "\"Studio titre modifié\"")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.title").value("Studio titre modifié"));
+        assertNull(listings.findById(id).orElseThrow().getModerationNote());
+        JsonNode afterTitle = body(mvc.perform(get("/api/logements/{id}/details", id).with(user(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.title").value("Studio titre modifié"))
+                .andExpect(jsonPath("$.rent").value(600.0))
+                .andExpect(jsonPath("$.moderationNote").doesNotExist())
+                .andReturn());
+        assertFalse(afterTitle.has("moderationNote"));
+
+        // Annonce ré-approuvée : le PUT du seul loyer repasse aussi en PENDING, sans toucher au titre.
+        approve(id);
+        mvc.perform(put("/api/logements/{id}", id).with(user(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(initial.replace("\"rent\": 600.000", "\"rent\": 725.500")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.title").value("Studio initial"));
+        mvc.perform(get("/api/logements/{id}/details", id).with(user(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.rent").value(725.5))
+                .andExpect(jsonPath("$.title").value("Studio initial"));
+
+        // Autre utilisateur refusé, anonyme non authentifié.
+        mvc.perform(put("/api/logements/{id}", id).with(user(OTHER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(defaultListingJson("Tentative d’un autre")))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/logements/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(defaultListingJson("Tentative anonyme")))
+                .andExpect(status().isUnauthorized());
+
+        // L'admin conserve son droit de modification (et le PUT repasse aussi en PENDING).
+        approve(id);
+        mvc.perform(put("/api/logements/{id}", id).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(defaultListingJson("Modérée par admin")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.title").value("Modérée par admin"));
+
+        // Après suppression logique : plus modifiable, même par le propriétaire ou l'admin.
+        mvc.perform(delete("/api/logements/{id}", id).with(user(OWNER)))
+                .andExpect(status().isNoContent());
+        mvc.perform(put("/api/logements/{id}", id).with(user(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(defaultListingJson("Après retrait")))
+                .andExpect(status().isNotFound());
+        mvc.perform(put("/api/logements/{id}", id).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(defaultListingJson("Après retrait par admin")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deleteByOwnerOrAdminIsLogicalKeepsPhotoAndRemovesFromAllLists() throws Exception {
+        UUID id = createListing(OWNER, defaultListingJson("Annonce à retirer avec photo"));
+        var photo = uploadPhoto(id, OWNER, "salon.png", "image/png", (byte) 1, (byte) 2);
+        UUID photoId = UUID.fromString(photo.get("id").asText());
+        approve(id);
+        mvc.perform(post("/api/logements/{id}/favori", id).with(user(STUDENT)))
+                .andExpect(status().isCreated());
+        assertEquals(1, favoritesOf(STUDENT).size());
+
+        // Un autre membre ne peut pas supprimer l'annonce ; l'anonyme est non authentifié.
+        mvc.perform(delete("/api/logements/{id}", id).with(user(OTHER)))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/logements/{id}", id))
+                .andExpect(status().isUnauthorized());
+
+        // L'admin conserve son droit de suppression directe.
+        UUID adminRemoved = createDefaultListing(OTHER, "Annonce retirée par admin");
+        mvc.perform(delete("/api/logements/{id}", adminRemoved).with(admin()))
+                .andExpect(status().isNoContent());
+        assertEquals(ListingStatus.REMOVED, listings.findById(adminRemoved).orElseThrow().getStatus());
+        assertFalse(myListingIds(OTHER).contains(adminRemoved.toString()));
+
+        // Suppression par le propriétaire : logique, la photo (métadonnée et stockage) reste intacte.
+        mvc.perform(delete("/api/logements/{id}", id).with(user(OWNER)))
+                .andExpect(status().isNoContent());
+        var stored = listings.findById(id).orElseThrow();
+        assertEquals(ListingStatus.REMOVED, stored.getStatus());
+        assertEquals(1, photos.countByListingId(id));
+        assertTrue(photos.findById(photoId).isPresent());
+        verify(minioClient, never()).removeObject(any(RemoveObjectArgs.class));
+
+        // Disparition de partout : catalogue, mes annonces, favoris, fiche publique et propriétaire.
+        assertFalse(publicListIds().contains(id.toString()));
+        assertFalse(myListingIds(OWNER).contains(id.toString()));
+        assertEquals(0, favoritesOf(STUDENT).size());
+        mvc.perform(get("/api/logements/{id}/details", id)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/logements/{id}/details", id).with(user(OWNER)))
+                .andExpect(status().isNotFound());
+
+        // Seconde suppression : conflit ; un autre membre reste refusé.
+        mvc.perform(delete("/api/logements/{id}", id).with(user(OWNER)))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/api/logements/{id}", id).with(user(OTHER)))
+                .andExpect(status().isForbidden());
+
+        // Plus aucune photo modifiable une fois l'annonce retirée.
+        mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, photoId).with(user(OWNER)))
+                .andExpect(status().isNotFound());
+        mvc.perform(multipart("/api/logements/{id}/photos", id)
+                        .file(new MockMultipartFile("file", "apres-retrait.png", "image/png", new byte[]{3}))
+                        .with(user(OWNER)))
+                .andExpect(status().isNotFound());
+        assertEquals(1, photos.countByListingId(id));
+    }
+
+    @Test
+    void photoChangesResetModerationAndEnforceOwnershipOnApprovedOrRemovedListings() throws Exception {
+        UUID id = createDefaultListing(OWNER, "Annonce photos modifiées");
+        UUID other = createDefaultListing(OTHER, "Autre annonce photos");
+        approve(id);
+        approve(other);
+
+        // Un autre membre et un anonyme ne peuvent pas ajouter de photo à l'annonce.
+        mvc.perform(multipart("/api/logements/{id}/photos", id)
+                        .file(new MockMultipartFile("file", "intrus.png", "image/png", new byte[]{1}))
+                        .with(user(OTHER)))
+                .andExpect(status().isForbidden());
+        mvc.perform(multipart("/api/logements/{id}/photos", id)
+                        .file(new MockMultipartFile("file", "anonyme.png", "image/png", new byte[]{1})))
+                .andExpect(status().isUnauthorized());
+
+        // Ajout par le propriétaire sur une annonce APPROVED : PENDING et retrait du catalogue.
+        var first = uploadPhoto(id, OWNER, "salon.png", "image/png", (byte) 1);
+        assertEquals("PENDING", listingFromMine(OWNER, id).get("status").asText());
+        assertFalse(publicListIds().contains(id.toString()));
+
+        // L'admin garde le droit d'ajouter une photo ; l'annonce repasse aussi en PENDING.
+        approve(id);
+        var second = uploadPhoto(id, ADMIN, "cuisine.jpg", "image/jpeg", (byte) 2);
+        assertEquals("PENDING", listingFromMine(OWNER, id).get("status").asText());
+        assertFalse(publicListIds().contains(id.toString()));
+
+        // Suppression : autre membre 403, anonyme 401, photo d'une autre annonce 404.
+        approve(id);
+        UUID firstId = UUID.fromString(first.get("id").asText());
+        UUID secondId = UUID.fromString(second.get("id").asText());
+        var foreign = uploadPhoto(other, OTHER, "autre.png", "image/png", (byte) 4);
+        mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, firstId).with(user(OTHER)))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, firstId))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, UUID.fromString(foreign.get("id").asText()))
+                        .with(user(OWNER)))
+                .andExpect(status().isNotFound());
+        assertEquals(2, photos.countByListingId(id));
+
+        // Suppression par le propriétaire sur une annonce APPROVED : 204, PENDING, 1 photo restante.
+        mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, firstId).with(user(OWNER)))
+                .andExpect(status().isNoContent());
+        assertEquals("PENDING", listingFromMine(OWNER, id).get("status").asText());
+        assertEquals(1, photos.countByListingId(id));
+        assertFalse(publicListIds().contains(id.toString()));
+
+        // Annonce retirée : ajout et suppression de photo impossibles (404), photo conservée.
+        approve(id);
+        mvc.perform(delete("/api/logements/{id}", id).with(user(OWNER)))
+                .andExpect(status().isNoContent());
+        mvc.perform(multipart("/api/logements/{id}/photos", id)
+                        .file(new MockMultipartFile("file", "retiree.png", "image/png", new byte[]{5}))
+                        .with(user(OWNER)))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete("/api/logements/{id}/photos/{photoId}", id, secondId).with(user(OWNER)))
+                .andExpect(status().isNotFound());
+        assertEquals(1, photos.countByListingId(id));
+    }
+
+    // ---------- Détail complet GET /api/logements/{id}/details ----------
+
+    @Test
+    void detailsExposeFullListingWithPhotosPubliclyAndNeverModerationNote() throws Exception {
+        UUID id = createListing(OWNER, """
+                {
+                  "title": "Appartement S+2 complet",
+                  "description": "Lumineux et proche du campus",
+                  "address": "12 rue des Oliviers",
+                  "city": "Tunis",
+                  "district": "El Manar",
+                  "rent": 850.000,
+                  "deposit": 1700.000,
+                  "furnished": true,
+                  "bedroomCount": 2,
+                  "availableFrom": "2026-09-01",
+                  "type": "APARTMENT"
+                }
+                """);
+        // Les photos s'ajoutent avant l'approbation : ajouter une photo à une annonce
+        // déjà publiée la repasse en vérification (PENDING).
+        uploadPhoto(id, OWNER, "salon.png", "image/png", (byte) 1, (byte) 2);
+        uploadPhoto(id, OWNER, "cuisine.jpg", "image/jpeg", (byte) 3);
+        approve(id);
+
+        // Accès public sans jeton : tous les champs + photos, jamais la note de modération.
+        MvcResult result = mvc.perform(get("/api/logements/{id}/details", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.title").value("Appartement S+2 complet"))
+                .andExpect(jsonPath("$.description").value("Lumineux et proche du campus"))
+                .andExpect(jsonPath("$.address").value("12 rue des Oliviers"))
+                .andExpect(jsonPath("$.city").value("Tunis"))
+                .andExpect(jsonPath("$.district").value("El Manar"))
+                .andExpect(jsonPath("$.rent").value(850.0))
+                .andExpect(jsonPath("$.deposit").value(1700.0))
+                .andExpect(jsonPath("$.furnished").value(true))
+                .andExpect(jsonPath("$.bedroomCount").value(2))
+                .andExpect(jsonPath("$.availableFrom").value("2026-09-01"))
+                .andExpect(jsonPath("$.type").value("APARTMENT"))
+                .andExpect(jsonPath("$.ownerId").value(OWNER.toString()))
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.moderationNote").doesNotExist())
+                .andExpect(jsonPath("$.photos", hasSize(2)))
+                .andExpect(jsonPath("$.photos[0].url", containsString("/tsh-housing/listings/" + id + "/")))
+                .andExpect(jsonPath("$.photos[0].contentType").value("image/png"))
+                .andExpect(jsonPath("$.photos[1].contentType").value("image/jpeg"))
+                .andReturn();
+        JsonNode body = body(result);
+        assertFalse(body.has("moderationNote"));
+        assertTrue(body.get("createdAt").asText().length() > 0);
+        assertEquals("image/jpeg", body.get("photos").get(1).get("contentType").asText());
+
+        // La réponse contractuelle GET /{id} reste inchangée (sans photos ni description).
+        JsonNode contract = body(mvc.perform(get("/api/logements/{id}", id))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertFalse(contract.has("photos"));
+        assertFalse(contract.has("description"));
+        assertEquals(OWNER.toString(), contract.get("proprietaireId").asText());
+    }
+
+    @Test
+    void detailsWithoutPhotoOrOptionalFieldsKeepNullsAndEmptyPhotoList() throws Exception {
+        UUID id = createListing(OWNER, """
+                {
+                  "title": "Studio sans photo",
+                  "address": "5 avenue Habib",
+                  "city": "Sousse",
+                  "rent": 600.000,
+                  "furnished": false,
+                  "bedroomCount": 1,
+                  "availableFrom": "2026-10-01",
+                  "type": "STUDIO"
+                }
+                """);
+        approve(id);
+
+        JsonNode detail = body(mvc.perform(get("/api/logements/{id}/details", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.photos", hasSize(0)))
+                .andReturn());
+        // Champs optionnels absents : null explicite, aucune valeur inventée.
+        assertTrue(detail.get("description").isNull());
+        assertTrue(detail.get("district").isNull());
+        assertTrue(detail.get("deposit").isNull());
+        assertEquals("STUDIO", detail.get("type").asText());
+    }
+
+    @Test
+    void detailsHonourModerationVisibilityAndHideModerationNoteFromEveryone() throws Exception {
+        UUID id = createDefaultListing(OWNER, "Annonce en attente détails");
+
+        // PENDING : anonyme et autre membre => 404 ; propriétaire et admin => 200.
+        mvc.perform(get("/api/logements/{id}/details", id)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/logements/{id}/details", id).with(user(OTHER)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource not found"));
+        mvc.perform(get("/api/logements/{id}/details", id).with(user(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.moderationNote").doesNotExist());
+        mvc.perform(get("/api/logements/{id}/details", id).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.moderationNote").doesNotExist());
+
+        // REMOVED : propriétaire, autre membre et anonyme => 404 ; admin uniquement.
+        approve(id);
+        mvc.perform(post("/api/logements/moderation/{id}/remove", id).with(admin()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/logements/{id}/details", id).with(user(OWNER))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/logements/{id}/details", id).with(user(OTHER))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/logements/{id}/details", id)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/logements/{id}/details", id).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REMOVED"))
+                .andExpect(jsonPath("$.moderationNote").doesNotExist());
+
+        // REJECTED avec motif : propriétaire et admin voient la fiche, jamais le motif.
+        UUID rejected = createDefaultListing(OWNER, "Annonce refusée détails");
+        mvc.perform(post("/api/logements/moderation/{id}/reject", rejected).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"Motif interne confidentiel\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+        MvcResult ownerView = mvc.perform(get("/api/logements/{id}/details", rejected).with(user(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.moderationNote").doesNotExist())
+                .andReturn();
+        assertFalse(ownerView.getResponse().getContentAsString(StandardCharsets.UTF_8).contains("Motif interne"));
+        MvcResult adminView = mvc.perform(get("/api/logements/{id}/details", rejected).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.moderationNote").doesNotExist())
+                .andReturn();
+        assertFalse(adminView.getResponse().getContentAsString(StandardCharsets.UTF_8).contains("Motif interne"));
+        mvc.perform(get("/api/logements/{id}/details", rejected)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/logements/{id}/details", rejected).with(user(OTHER))).andExpect(status().isNotFound());
+
+        // UUID inexistant => 404 ; UUID invalide => 400 RFC 7807.
+        mvc.perform(get("/api/logements/{id}/details", UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource not found"));
+        mvc.perform(get("/api/logements/pas-un-uuid/details"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Malformed request"));
     }
 }

@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import tn.esprit.tsh.housing.dto.ListingContractResponse;
+import tn.esprit.tsh.housing.dto.ListingDetailResponse;
 import tn.esprit.tsh.housing.dto.ListingRequest;
 import tn.esprit.tsh.housing.dto.ListingResponse;
 import tn.esprit.tsh.housing.dto.PhotoResponse;
@@ -100,6 +101,12 @@ public class HousingService {
     @Transactional(readOnly = true)
     public ListingContractResponse getContractInfo(UUID id, UUID viewer, boolean admin) {
         return mapper.toContractResponse(findVisible(id, viewer, admin));
+    }
+
+    /** Détail complet de la fiche publique (photos incluses, sans note de modération). */
+    @Transactional(readOnly = true)
+    public ListingDetailResponse getDetail(UUID id, UUID viewer, boolean admin) {
+        return mapper.toDetailResponse(findVisible(id, viewer, admin));
     }
 
     private HousingListing findVisible(UUID id, UUID viewer, boolean admin) {

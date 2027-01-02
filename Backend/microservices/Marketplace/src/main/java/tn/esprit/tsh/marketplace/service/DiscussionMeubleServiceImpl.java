@@ -162,8 +162,9 @@ public class DiscussionMeubleServiceImpl implements IDiscussionMeubleService {
     }
 
     private String resoudreNomExpediteur(String fallbackNom) {
+        String safeFallback = (fallbackNom == null || fallbackNom.isBlank()) ? "Etudiant TSH" : fallbackNom.trim();
         if (userClient == null) {
-            return fallbackNom;
+            return safeFallback;
         }
         try {
             UserProfileDto profil = userClient.getMonProfil();
@@ -173,6 +174,6 @@ public class DiscussionMeubleServiceImpl implements IDiscussionMeubleService {
         } catch (Exception e) {
             log.warn("Service User indisponible lors de l'envoi de message (repli sur JWT) : {}", e.getMessage());
         }
-        return fallbackNom;
+        return safeFallback;
     }
 }

@@ -1,9 +1,10 @@
-import type {
-  AnnonceMeuble,
-  CategorieMeuble,
-  EtatMeuble,
-  StatutMeuble,
-  TypeOffre,
+import {
+  ApiError,
+  type AnnonceMeuble,
+  type CategorieMeuble,
+  type EtatMeuble,
+  type StatutMeuble,
+  type TypeOffre,
 } from './api'
 import { photo } from './data'
 
@@ -108,6 +109,99 @@ export interface MarketplaceItem {
   raw?: AnnonceMeuble
 }
 
+const RAW_HTTP_MESSAGES = new Set([
+  'bad request',
+  'unauthorized',
+  'forbidden',
+  'not found',
+  'method not allowed',
+  'conflict',
+  'payload too large',
+  'unsupported media type',
+  'unprocessable entity',
+  'internal server error',
+  'bad gateway',
+  'service unavailable',
+  'gateway timeout',
+])
+
+export function normalizePhotoUrl(
+  url: string | null | undefined,
+  categorie?: CategorieMeuble,
+): string {
+  const trimmed = url?.trim() ?? ''
+  if (trimmed) {
+    if (trimmed.startsWith('/tsh-marketplace/')) {
+      return `http://localhost:9000${trimmed}`
+    }
+    if (trimmed.startsWith('http://minio:9000/')) {
+      return trimmed.replace('http://minio:9000/', 'http://localhost:9000/')
+    }
+    if (trimmed.startsWith('https://minio:9000/')) {
+      return trimmed.replace('https://minio:9000/', 'http://localhost:9000/')
+    }
+    return trimmed
+  }
+  return categorie ? categoryImage(categorie) : ''
+}
+
+export function marketplaceErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    const fieldMessages = Object.values(err.fields)
+      .map((v) => v?.trim())
+      .filter(Boolean)
+      .join(' · ')
+    if (fieldMessages) return fieldMessages
+
+    const msg = (err.message ?? '').trim()
+    const isRawHttp =
+      !msg ||
+      /^API\s*\d{3}$/i.test(msg) ||
+      RAW_HTTP_MESSAGES.has(msg.toLowerCase()) ||
+      /whitelabel error|no static resource/i.test(msg)
+
+    if (!isRawHttp && err.status !== undefined && err.status < 500) {
+      return msg
+    }
+    switch (err.status) {
+      case 400:
+        return fallback || 'Vérifiez les informations saisies et réessayez.'
+      case 401:
+        return 'Votre session a expiré. Veuillez vous reconnecter.'
+      case 403:
+        return "Vous n'avez pas l'autorisation d'effectuer cette action."
+      case 404:
+        return 'Ressource ou service Marketplace introuvable. Vérifiez que le microservice Marketplace est bien démarré.'
+      case 405:
+        return 'Route Marketplace non supportée par le serveur démarré. Vérifiez que IntelliJ lance bien le projet tsh-4das12-g3.'
+      case 409:
+        return "Cette action n'est plus possible dans l'état actuel de l'annonce."
+      case 413:
+        return 'La photo est trop volumineuse (2 Mo maximum).'
+      case 415:
+        return 'Format de fichier non supporté (JPEG, PNG ou WebP).'
+      case 500:
+      case 502:
+      case 503:
+      case 504:
+        return 'Le serveur Marketplace rencontre une erreur temporaire. Réessayez dans un instant.'
+      default:
+        return !isRawHttp ? msg : fallback
+    }
+  }
+  if (err instanceof Error) {
+    const msg = err.message.trim()
+    if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+      return 'Connexion au serveur Marketplace impossible. Vérifiez que le Gateway (8083) et Marketplace (8768) sont démarrés.'
+    }
+    if (/^API\s*\d{3}$/i.test(msg) || RAW_HTTP_MESSAGES.has(msg.toLowerCase())) {
+      return fallback
+    }
+    return msg || fallback
+  }
+  return fallback
+}
+
 export function fromAnnonceMeuble(a: AnnonceMeuble): MarketplaceItem {
   return {
     id: a.id,
@@ -120,7 +214,7 @@ export function fromAnnonceMeuble(a: AnnonceMeuble): MarketplaceItem {
     offerType: labelTypeOffre(a.typeOffre),
     echangeContre: a.echangeContre?.trim() || null,
     city: a.ville,
-    image: a.photoUrl || categoryImage(a.categorie),
+    image: normalizePhotoUrl(a.photoUrl, a.categorie),
     seller: a.vendeurNom,
     sellerVerified: Boolean(a.vendeurVerifie),
     posted: a.datePublication,

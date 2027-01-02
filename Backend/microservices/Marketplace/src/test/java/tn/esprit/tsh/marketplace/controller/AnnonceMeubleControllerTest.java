@@ -171,6 +171,16 @@ class AnnonceMeubleControllerTest {
 
         String demandeId = objectMapper.readTree(demandeResult.getResponse().getContentAsString()).get("id").asText();
 
+        // Doublon de demande en attente -> 400 avec detail ProblemDetail
+        mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/demandes")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()).claim("name", "Acheteur Test")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"prixPropose": 390, "message": "Deuxieme essai"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").exists());
+
         mockMvc.perform(patch("/api/meubles/demandes/" + demandeId + "/accepter")
                         .with(jwt().jwt(j -> j.subject(sellerId.toString()))))
                 .andExpect(status().isOk())
@@ -180,6 +190,16 @@ class AnnonceMeubleControllerTest {
                         .with(jwt().jwt(j -> j.subject(sellerId.toString()))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statut").value("RESERVEE"));
+
+        // L'acheteur dont la demande a ete acceptee peut finaliser le paiement meme en statut RESERVEE
+        mockMvc.perform(post("/api/meubles/annonces/" + annonceId + "/payer")
+                        .with(jwt().jwt(j -> j.subject(buyerId.toString()).claim("name", "Acheteur Test")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"methode": "D17", "adresseLivraison": "Tunis"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.statut").value("PAYE"));
 
         // Suppression autorisee pour admin -> 204 puis 404
         mockMvc.perform(delete("/api/meubles/annonces/" + annonceId)

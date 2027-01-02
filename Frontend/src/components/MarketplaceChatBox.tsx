@@ -5,6 +5,7 @@ import {
   listConversationMeuble,
   type MessageMeuble,
 } from '@/lib/api'
+import { marketplaceErrorMessage } from '@/lib/marketplace'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -40,7 +41,7 @@ export function MarketplaceChatBox({
       setMessages(list)
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : 'Impossible de charger la discussion',
+        marketplaceErrorMessage(err, 'Impossible de charger la discussion.'),
         'error',
       )
     } finally {
@@ -67,7 +68,7 @@ export function MarketplaceChatBox({
       onMessageSent?.()
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Impossible d'envoyer le message",
+        marketplaceErrorMessage(err, "Impossible d'envoyer le message."),
         'error',
       )
     } finally {

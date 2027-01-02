@@ -160,7 +160,7 @@ export function marketplaceErrorMessage(err: unknown, fallback: string): string 
       RAW_HTTP_MESSAGES.has(msg.toLowerCase()) ||
       /whitelabel error|no static resource/i.test(msg)
 
-    if (!isRawHttp && err.status < 500) {
+    if (!isRawHttp && err.status !== undefined && err.status < 500) {
       return msg
     }
     switch (err.status) {

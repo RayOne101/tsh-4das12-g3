@@ -55,9 +55,10 @@ public class AnnonceMeubleServiceImpl implements IAnnonceMeubleService {
 
     @Override
     public AnnonceResponse creer(UUID vendeurId, String vendeurNom, AnnonceRequest dto) {
+        String safeNom = (vendeurNom == null || vendeurNom.isBlank()) ? "Etudiant TSH" : vendeurNom.trim();
         AnnonceMeuble annonce = AnnonceMeuble.builder()
                 .vendeurId(vendeurId)
-                .vendeurNom(vendeurNom)
+                .vendeurNom(safeNom)
                 .vendeurVerifie(false)
                 .statut(StatutMeuble.ACTIVE)
                 .datePublication(LocalDateTime.now())
@@ -72,9 +73,10 @@ public class AnnonceMeubleServiceImpl implements IAnnonceMeubleService {
     @Override
     public AnnonceResponse creerAvecPhoto(UUID vendeurId, String vendeurNom, AnnonceRequest dto, MultipartFile fichier) {
         mediaStorageService.validatePhoto(fichier);
+        String safeNom = (vendeurNom == null || vendeurNom.isBlank()) ? "Etudiant TSH" : vendeurNom.trim();
         AnnonceMeuble annonce = AnnonceMeuble.builder()
                 .vendeurId(vendeurId)
-                .vendeurNom(vendeurNom)
+                .vendeurNom(safeNom)
                 .vendeurVerifie(false)
                 .statut(StatutMeuble.ACTIVE)
                 .datePublication(LocalDateTime.now())
@@ -257,7 +259,16 @@ public class AnnonceMeubleServiceImpl implements IAnnonceMeubleService {
         } else {
             annonce.setEchangeContre(null);
         }
-        // Un don est gratuit par definition.
-        annonce.setPrix(dto.typeOffre() == TypeOffre.DON ? BigDecimal.ZERO : dto.prix());
+        // Un don est gratuit par definition ; un echange peut ne pas mentionner de prix.
+        if (dto.typeOffre() == TypeOffre.DON) {
+            annonce.setPrix(BigDecimal.ZERO);
+        } else if (dto.typeOffre() == TypeOffre.ECHANGE) {
+            annonce.setPrix(dto.prix() != null ? dto.prix() : BigDecimal.ZERO);
+        } else {
+            if (dto.prix() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le prix est obligatoire pour une vente");
+            }
+            annonce.setPrix(dto.prix());
+        }
     }
 }

@@ -33,8 +33,7 @@ public record AnnonceRequest(
         @NotNull(message = "etat is required")
         EtatMeuble etat,
 
-        @Schema(description = "Prix en TND (force a 0 pour un DON)", example = "420")
-        @NotNull(message = "prix is required")
+        @Schema(description = "Prix en TND (obligatoire pour VENTE, force a 0 pour DON)", example = "420")
         @PositiveOrZero(message = "prix must be positive or zero")
         BigDecimal prix,
 

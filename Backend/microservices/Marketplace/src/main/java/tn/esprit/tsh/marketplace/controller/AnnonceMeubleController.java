@@ -81,7 +81,7 @@ public class AnnonceMeubleController {
             @RequestParam("categorie") CategorieMeuble categorie,
             @RequestParam("typeOffre") TypeOffre typeOffre,
             @RequestParam("etat") EtatMeuble etat,
-            @RequestParam(value = "prix", defaultValue = "0") BigDecimal prix,
+            @RequestParam(value = "prix", required = false) BigDecimal prix,
             @RequestParam("ville") String ville,
             @RequestParam(value = "echangeContre", required = false) String echangeContre,
             @RequestParam("file") MultipartFile fichier) {
@@ -91,7 +91,11 @@ public class AnnonceMeubleController {
         if (ville == null || ville.isBlank() || ville.trim().length() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gouvernorat / ville obligatoire");
         }
-        if (prix == null || prix.compareTo(BigDecimal.ZERO) < 0) {
+        if (typeOffre == TypeOffre.VENTE && prix == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le prix est obligatoire pour une vente");
+        }
+        BigDecimal prixEffectif = (typeOffre == TypeOffre.DON || prix == null) ? BigDecimal.ZERO : prix;
+        if (prixEffectif.compareTo(BigDecimal.ZERO) < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le prix doit etre positif ou nul");
         }
         if (description != null && description.length() > 2000) {
@@ -100,7 +104,7 @@ public class AnnonceMeubleController {
         if (echangeContre != null && echangeContre.trim().length() > 250) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Objet d'echange trop long (250 caracteres max)");
         }
-        AnnonceRequest dto = new AnnonceRequest(titre, description, categorie, typeOffre, etat, prix, ville,
+        AnnonceRequest dto = new AnnonceRequest(titre, description, categorie, typeOffre, etat, prixEffectif, ville,
                 echangeContre);
         AnnonceResponse cree = service.creerAvecPhoto(JwtUtils.userId(jwt), JwtUtils.nomUtilisateur(jwt), dto, fichier);
         return ResponseEntity.status(HttpStatus.CREATED).body(cree);

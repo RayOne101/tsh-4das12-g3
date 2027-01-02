@@ -16,6 +16,8 @@ import {
   ETAT_OPTIONS,
   GOUVERNORATS_TUNISIE,
   TYPE_OFFRE_OPTIONS,
+  marketplaceErrorMessage,
+  normalizePhotoUrl,
 } from '@/lib/marketplace'
 import { useToast } from '@/lib/toast'
 
@@ -37,7 +39,8 @@ const EMPTY_FORM: AnnonceMeublePayload = {
   ville: '',
 }
 
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp)$/i
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
 export function MarketplaceFormModal({
@@ -70,7 +73,7 @@ export function MarketplaceFormModal({
         ville: initial.ville,
       })
       setPrixInput(String(Number(initial.prix)))
-      setPreviewUrl(initial.photoUrl ?? null)
+      setPreviewUrl(normalizePhotoUrl(initial.photoUrl) || null)
     } else {
       setForm(EMPTY_FORM)
       setPrixInput('')
@@ -89,7 +92,9 @@ export function MarketplaceFormModal({
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    const mimeOk = ALLOWED_IMAGE_TYPES.includes(file.type.toLowerCase())
+    const extOk = (!file.type || file.type === 'application/octet-stream') && ALLOWED_IMAGE_EXT.test(file.name)
+    if (!mimeOk && !extOk) {
       toast('Format non supporté (JPEG, PNG ou WebP uniquement)', 'error')
       return
     }
@@ -102,14 +107,14 @@ export function MarketplaceFormModal({
 
   const clearSelectedFile = () => {
     setPhotoFile(null)
-    setPreviewUrl(initial?.photoUrl ?? null)
+    setPreviewUrl(normalizePhotoUrl(initial?.photoUrl) || null)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (saving) return
 
-    const hasPhoto = Boolean(photoFile) || (isEdit && Boolean(initial?.photoUrl))
+    const hasPhoto = isEdit || Boolean(photoFile)
     if (!hasPhoto) {
       toast('La photo du meuble est obligatoire.', 'error')
       return
@@ -180,7 +185,7 @@ export function MarketplaceFormModal({
       onClose()
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Impossible d'enregistrer l'annonce",
+        marketplaceErrorMessage(err, "Impossible d'enregistrer l'annonce."),
         'error',
       )
     } finally {

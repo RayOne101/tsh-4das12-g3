@@ -15,6 +15,7 @@ import tn.esprit.tsh.marketplace.entity.AnnonceMeuble;
 import tn.esprit.tsh.marketplace.entity.DemandeMeuble;
 import tn.esprit.tsh.marketplace.entity.StatutDemande;
 import tn.esprit.tsh.marketplace.entity.StatutMeuble;
+import tn.esprit.tsh.marketplace.entity.TypeOffre;
 import tn.esprit.tsh.marketplace.exception.ForbiddenException;
 import tn.esprit.tsh.marketplace.exception.ResourceNotFoundException;
 import tn.esprit.tsh.marketplace.mapper.DemandeMapper;
@@ -68,12 +69,15 @@ public class DemandeMeubleServiceImpl implements IDemandeMeubleService {
         }
 
         String nomOfficiel = resoudreNomDemandeur(demandeurNom);
+        String messageFinal = (dto.message() != null && !dto.message().isBlank())
+                ? dto.message().trim()
+                : messageParDefaut(annonce.getTypeOffre());
         DemandeMeuble demande = DemandeMeuble.builder()
                 .annonce(annonce)
                 .demandeurId(demandeurId)
                 .demandeurNom(nomOfficiel)
                 .prixPropose(dto.prixPropose())
-                .message(dto.message().trim())
+                .message(messageFinal)
                 .statut(StatutDemande.EN_ATTENTE)
                 .dateCreation(LocalDateTime.now())
                 .build();
@@ -180,14 +184,25 @@ public class DemandeMeubleServiceImpl implements IDemandeMeubleService {
         return DemandeMapper.toResponse(saved);
     }
 
+    private static String messageParDefaut(TypeOffre typeOffre) {
+        if (typeOffre == TypeOffre.DON) {
+            return "Demande pour recuperer ce don";
+        }
+        if (typeOffre == TypeOffre.ECHANGE) {
+            return "Proposition d'echange pour ce meuble";
+        }
+        return "Demande d'achat / reservation";
+    }
+
     private DemandeMeuble trouverDemande(UUID demandeId) {
         return demandeRepository.findById(demandeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Demande", demandeId));
     }
 
     private String resoudreNomDemandeur(String fallbackNom) {
+        String safeFallback = (fallbackNom == null || fallbackNom.isBlank()) ? "Etudiant TSH" : fallbackNom.trim();
         if (userClient == null) {
-            return fallbackNom;
+            return safeFallback;
         }
         try {
             UserProfileDto profil = userClient.getMonProfil();
@@ -197,7 +212,7 @@ public class DemandeMeubleServiceImpl implements IDemandeMeubleService {
         } catch (Exception e) {
             log.warn("Service User indisponible lors de la demande (repli sur JWT) : {}", e.getMessage());
         }
-        return fallbackNom;
+        return safeFallback;
     }
 
     private void publier(String typeEvenement, DemandeMeuble demande) {

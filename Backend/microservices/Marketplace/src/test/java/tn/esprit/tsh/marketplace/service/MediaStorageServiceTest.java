@@ -35,4 +35,16 @@ class MediaStorageServiceTest {
         assertThatThrownBy(() -> service.validatePhoto(pdf)).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> service.validatePhoto(big)).isInstanceOf(ResponseStatusException.class);
     }
+
+    @Test
+    void validatePhotoAcceptsExtensionFallbackForGenericMimeAndBlankPublicUrl() throws Exception {
+        MockMultipartFile octetJpg = new MockMultipartFile(
+                "file", "photo.JPEG", "application/octet-stream", new byte[]{1, 2, 3});
+        assertThat(service.validatePhoto(octetJpg)).isEqualTo("jpg");
+
+        MinioClient client = mock(MinioClient.class);
+        MediaStorageService blankUrlService = new MediaStorageService(client, "tsh-marketplace", "   ");
+        String url = blankUrlService.uploadPhoto(java.util.UUID.randomUUID(), octetJpg);
+        assertThat(url).startsWith("http://localhost:9000/tsh-marketplace/annonces/");
+    }
 }

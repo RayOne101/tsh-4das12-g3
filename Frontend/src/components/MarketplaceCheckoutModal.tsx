@@ -17,6 +17,7 @@ import {
   type PaiementResponse,
 } from '@/lib/api'
 import { TND } from '@/lib/data'
+import { marketplaceErrorMessage } from '@/lib/marketplace'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -119,7 +120,7 @@ export function MarketplaceCheckoutModal({
         onPaid({} as PaiementResponse)
       } else {
         toast(
-          err instanceof Error ? err.message : 'Erreur lors du paiement',
+          marketplaceErrorMessage(err, 'Erreur lors du paiement.'),
           'error',
         )
       }

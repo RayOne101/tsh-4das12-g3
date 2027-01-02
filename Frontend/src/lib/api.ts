@@ -79,8 +79,14 @@ async function apiResponse(path: string, init: RequestInit = {}, authenticated =
     let message = `API ${response.status}`
     let fields: Record<string, string> = {}
     try {
-      const problem = (await response.json()) as { title?: string; detail?: string; errors?: Record<string, string> }
-      message = problem.detail ?? problem.title ?? message
+      const problem = (await response.json()) as {
+        title?: string
+        detail?: string
+        message?: string
+        error?: string
+        errors?: Record<string, string>
+      }
+      message = problem.detail || problem.message || problem.title || problem.error || message
       fields = problem.errors ?? {}
     } catch {
       // reponse sans corps JSON

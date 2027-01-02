@@ -47,7 +47,12 @@ import {
 import { useAuth } from '@/lib/auth'
 import { useFavorites } from '@/lib/favorites'
 import { furniture, TND, avatar } from '@/lib/data'
-import { GOUVERNORATS_TUNISIE, fromAnnonceMeuble, type MarketplaceItem } from '@/lib/marketplace'
+import {
+  GOUVERNORATS_TUNISIE,
+  fromAnnonceMeuble,
+  marketplaceErrorMessage,
+  type MarketplaceItem,
+} from '@/lib/marketplace'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -99,9 +104,6 @@ export function Marketplace() {
   const [editing, setEditing] = useState<AnnonceMeuble | null>(null)
   const [checkoutAnnonce, setCheckoutAnnonce] = useState<AnnonceMeuble | null>(null)
   const [showChatInDetail, setShowChatInDetail] = useState(false)
-  const [showOfferInDetail, setShowOfferInDetail] = useState(false)
-  const [demandeMessage, setDemandeMessage] = useState('')
-  const [demandePrix, setDemandePrix] = useState('')
   const [sendingDemande, setSendingDemande] = useState(false)
 
   const currentUserSub = userId ?? session?.subject ?? null
@@ -140,17 +142,24 @@ export function Marketplace() {
       if (achRes.status === 'fulfilled') setAchats(achRes.value)
       if (venRes.status === 'fulfilled') setVentes(venRes.value)
 
-      const firstFailed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+      const firstFailed =
+        allRes.status === 'rejected'
+          ? allRes
+          : mineRes.status === 'rejected'
+            ? mineRes
+            : results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
       if (firstFailed) {
-        const reason = firstFailed.reason
         toast(
-          reason instanceof Error ? reason.message : 'Impossible de charger les annonces Marketplace',
+          marketplaceErrorMessage(
+            firstFailed.reason,
+            'Impossible de charger les annonces Marketplace.',
+          ),
           'error',
         )
       }
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : 'Impossible de charger les annonces Marketplace',
+        marketplaceErrorMessage(err, 'Impossible de charger les annonces Marketplace.'),
         'error',
       )
     } finally {
@@ -202,10 +211,7 @@ export function Marketplace() {
     (query ? 1 : 0)
 
   const openDetail = async (item: MarketplaceItem) => {
-    setDemandeMessage('')
-    setDemandePrix(item.offerType === 'Vente' ? String(item.price) : '')
     setShowChatInDetail(false)
-    setShowOfferInDetail(false)
     setSelected(item)
     if (realMode) {
       try {
@@ -230,37 +236,38 @@ export function Marketplace() {
       loadRealData()
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Impossible de supprimer l'annonce",
+        marketplaceErrorMessage(err, "Impossible de supprimer l'annonce."),
         'error',
       )
     }
   }
 
-  const handleSendDemande = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selected) return
-    if (!demandeMessage.trim()) {
-      toast('Écrivez un message pour le vendeur.', 'error')
-      return
-    }
-    const prixVal = demandePrix.trim() ? Number(demandePrix.replace(',', '.')) : null
-    if (prixVal !== null && (Number.isNaN(prixVal) || prixVal < 0)) {
-      toast('Le prix proposé doit être positif ou nul.', 'error')
-      return
-    }
+  const handleSendDemande = async () => {
+    const typeOffre = selected?.raw?.typeOffre
+    if (!selected || sendingDemande || typeOffre === 'VENTE') return
+    const defaultMessage =
+      typeOffre === 'DON'
+        ? 'Demande pour récupérer ce don'
+        : selected.echangeContre
+          ? `Proposition d'échange (contre : ${selected.echangeContre})`
+          : "Proposition d'échange pour ce meuble"
+
     setSendingDemande(true)
     try {
       await createDemandeMeuble(selected.id, {
-        prixPropose: prixVal,
-        message: demandeMessage.trim(),
+        prixPropose: null,
+        message: defaultMessage,
       })
-      toast('Demande envoyée au vendeur !', 'success')
-      setShowOfferInDetail(false)
-      setDemandeMessage('')
-      loadRealData()
+      toast(
+        typeOffre === 'DON'
+          ? 'Demande de don envoyée au propriétaire !'
+          : "Proposition d'échange envoyée !",
+        'success',
+      )
+      await loadRealData()
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Impossible d'envoyer la demande",
+        marketplaceErrorMessage(err, "Impossible d'envoyer la demande."),
         'error',
       )
     } finally {
@@ -274,6 +281,12 @@ export function Marketplace() {
     selected?.vendeurId === currentUserSub
 
   const canDeleteSelected = canModifySelected
+
+  const myDemandeForSelected = selected
+    ? demandesEnvoyees.find(
+        (d) => d.annonceId === selected.id && (d.statut === 'EN_ATTENTE' || d.statut === 'ACCEPTEE'),
+      )
+    : undefined
 
   return (
     <>
@@ -838,8 +851,28 @@ export function Marketplace() {
                 </div>
               ) : realMode && selected.raw ? (
                 <div className="space-y-3 pt-1">
+                  {myDemandeForSelected?.statut === 'ACCEPTEE' && (
+                    <div className="rounded-xl bg-sage-soft/70 px-3.5 py-2 text-[12px] font-semibold text-sage">
+                      {selected.raw.typeOffre === 'VENTE'
+                        ? `Votre demande a été acceptée par ${selected.seller} ! Vous pouvez finaliser l'achat.`
+                        : `Votre demande a été acceptée par ${selected.seller} ! Convenez de la remise dans la discussion ci-dessous (aucun paiement requis pour un ${selected.raw.typeOffre === 'DON' ? 'don' : 'échange'}).`}
+                    </div>
+                  )}
+                  {myDemandeForSelected?.statut === 'EN_ATTENTE' && (
+                    <div className="rounded-xl bg-clay-soft/60 px-3.5 py-2 text-[12px] font-medium text-clay-deep">
+                      Demande envoyée · En attente de réponse de {selected.seller} (gérez-la dans « Demandes »).
+                    </div>
+                  )}
+                  {selected.raw.statut !== 'ACTIVE' && myDemandeForSelected?.statut !== 'ACCEPTEE' && (
+                    <div className="rounded-xl bg-cream px-3.5 py-2 text-[12px] font-medium text-ink-soft">
+                      Cette annonce est actuellement {selected.raw.statut === 'RESERVEE' ? 'réservée' : 'vendue'}.
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap gap-2">
-                    {selected.raw.typeOffre === 'VENTE' && (
+                    {selected.raw.typeOffre === 'VENTE' &&
+                      (selected.raw.statut === 'ACTIVE' ||
+                        (selected.raw.statut === 'RESERVEE' && myDemandeForSelected?.statut === 'ACCEPTEE')) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -853,55 +886,24 @@ export function Marketplace() {
                         Acheter maintenant ({TND(selected.price)})
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setShowOfferInDetail((v) => !v)}
-                      className={cn(
-                        selected.raw.typeOffre === 'VENTE'
-                          ? 'inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/15 bg-white px-4 py-2.5 text-[12.5px] font-semibold text-ink transition hover:border-ink/30'
-                          : 'btn-primary w-full',
-                        showOfferInDetail &&
-                          selected.raw.typeOffre === 'VENTE' &&
-                          'border-clay bg-clay-soft/50 text-clay-deep',
-                      )}
-                    >
-                      <Send className="size-4" />
-                      Demander
-                    </button>
-                  </div>
-
-                  {showOfferInDetail && (
-                    <form onSubmit={handleSendDemande} className="space-y-2 rounded-2xl border border-ink/[0.08] bg-white p-3">
-                      {selected.raw.typeOffre === 'VENTE' && (
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          value={demandePrix}
-                          onChange={(e) => setDemandePrix(e.target.value)}
-                          placeholder="Prix proposé (DT, optionnel)"
-                          className="field"
-                        />
-                      )}
-                      <textarea
-                        rows={2}
-                        maxLength={1000}
-                        required
-                        value={demandeMessage}
-                        onChange={(e) => setDemandeMessage(e.target.value)}
-                        placeholder="Votre message de demande / réservation..."
-                        className="field resize-none"
-                      />
+                    {selected.raw.typeOffre !== 'VENTE' &&
+                      selected.raw.statut === 'ACTIVE' &&
+                      !myDemandeForSelected && (
                       <button
-                        type="submit"
+                        type="button"
                         disabled={sendingDemande}
-                        className="btn-ink btn-sm w-full justify-center"
+                        onClick={handleSendDemande}
+                        className="btn-primary w-full"
                       >
-                        {sendingDemande && <Loader2 className="size-3.5 animate-spin" />}
-                        Envoyer la demande
+                        {sendingDemande ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Send className="size-4" />
+                        )}
+                        Envoyer une demande
                       </button>
-                    </form>
-                  )}
+                    )}
+                  </div>
 
                   <button
                     type="button"

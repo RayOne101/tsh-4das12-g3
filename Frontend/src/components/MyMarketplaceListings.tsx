@@ -33,10 +33,11 @@ import {
 import { TND } from '@/lib/data'
 import {
   STATUT_META,
-  categoryImage,
   labelCategorie,
   labelEtat,
   labelTypeOffre,
+  marketplaceErrorMessage,
+  normalizePhotoUrl,
 } from '@/lib/marketplace'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -118,7 +119,7 @@ export function MyMarketplaceListings({
       onChanged()
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : 'Impossible de changer le statut',
+        marketplaceErrorMessage(err, 'Impossible de changer le statut.'),
         'error',
       )
     } finally {
@@ -135,7 +136,7 @@ export function MyMarketplaceListings({
       onChanged()
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Impossible de supprimer l'annonce",
+        marketplaceErrorMessage(err, "Impossible de supprimer l'annonce."),
         'error',
       )
     } finally {
@@ -162,7 +163,7 @@ export function MyMarketplaceListings({
       onChanged()
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : 'Action impossible sur la demande',
+        marketplaceErrorMessage(err, 'Action impossible sur la demande.'),
         'error',
       )
     } finally {
@@ -232,7 +233,7 @@ export function MyMarketplaceListings({
                       className="block w-full"
                     >
                       <Photo
-                        src={item.photoUrl || categoryImage(item.categorie)}
+                        src={normalizePhotoUrl(item.photoUrl, item.categorie)}
                         alt={item.titre}
                         rounded="rounded-[1.15rem]"
                         className="aspect-[4/3.3]"

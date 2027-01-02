@@ -58,7 +58,10 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Le paiement concerne uniquement les annonces de type VENTE (utilisez la discussion pour un don ou echange)");
         }
-        if (annonce.getStatut() != StatutMeuble.ACTIVE) {
+        boolean reservePourAcheteur = annonce.getStatut() == StatutMeuble.RESERVEE
+                && demandeRepository.existsByAnnonceIdAndDemandeurIdAndStatut(
+                        annonceId, acheteurId, StatutDemande.ACCEPTEE);
+        if (annonce.getStatut() != StatutMeuble.ACTIVE && !reservePourAcheteur) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Ce meuble n'est plus disponible (" + annonce.getStatut() + ")");
         }
@@ -206,8 +209,9 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
     }
 
     private String resoudreNomAcheteur(String fallbackNom) {
+        String safeFallback = (fallbackNom == null || fallbackNom.isBlank()) ? "Etudiant TSH" : fallbackNom.trim();
         if (userClient == null) {
-            return fallbackNom;
+            return safeFallback;
         }
         try {
             UserProfileDto profil = userClient.getMonProfil();
@@ -217,6 +221,6 @@ public class PaiementMeubleServiceImpl implements IPaiementMeubleService {
         } catch (Exception e) {
             log.warn("Service User indisponible lors du paiement (repli sur JWT) : {}", e.getMessage());
         }
-        return fallbackNom;
+        return safeFallback;
     }
 }
